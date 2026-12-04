@@ -30,43 +30,9 @@
 <body class="text-slate-800 pb-16">
 
   <!-- ===================================================================== -->
-  <!-- GERBANG LOGIN UTAMA (MEMVERIFIKASI PASSWORD KE GOOGLE APPS SCRIPT)    -->
+  <!-- KONTEN UTAMA APLIKASI (LANGSUNG TERBUKA TANPA LOGIN AWAL)             -->
   <!-- ===================================================================== -->
-  <div id="loginGate" class="fixed inset-0 z-50 bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-7">
-      <div class="flex items-center gap-3 mb-5">
-        <div class="w-11 h-11 rounded-xl bg-blue-900 text-white flex items-center justify-center shadow-md">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-          </svg>
-        </div>
-        <div>
-          <h1 class="text-lg font-extrabold text-slate-900 leading-tight">Akses Sistem Mapping</h1>
-          <p class="text-xs text-slate-500">KSP Sehati • Validasi Zipcode & Coverage Cabang</p>
-        </div>
-      </div>
-
-      <form id="mainLoginForm" onsubmit="handleAppLogin(event)" class="space-y-4">
-        <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1.5">Password / PIN Akses *</label>
-          <input type="password" id="appLoginPassword" required placeholder="Masukkan password akses..."
-            class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:border-blue-600">
-          <p id="loginErrorMsg" class="hidden text-xs text-rose-600 font-semibold mt-1.5"></p>
-        </div>
-
-        <button type="submit" id="btnAppLogin"
-          class="w-full bg-blue-800 hover:bg-blue-900 text-white font-bold py-2.5 px-4 rounded-xl shadow-md transition flex justify-center items-center gap-2 text-sm">
-          <span>Masuk ke Sistem</span>
-        </button>
-      </form>
-      <p class="text-[11px] text-center text-slate-400 mt-5">Autentikasi terhubung langsung ke server Google.</p>
-    </div>
-  </div>
-
-  <!-- ===================================================================== -->
-  <!-- KONTEN UTAMA APLIKASI (TERSEMBUNYI SEBELUM LOGIN BERHASIL)            -->
-  <!-- ===================================================================== -->
-  <div id="mainAppContainer" class="hidden">
+  <div id="mainAppContainer">
 
     <!-- Header -->
     <header class="bg-blue-900 text-white shadow-md sticky top-0 z-40">
@@ -78,7 +44,7 @@
 
         <div class="flex flex-wrap items-center gap-2">
           <span id="syncStatus" class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-600 text-white font-medium">
-            Terautentikasi
+            Siap Input
           </span>
 
           <!-- Tombol Khusus Membuka Report Admin -->
@@ -92,11 +58,6 @@
           <!-- Tombol Kembali & Kunci saat berada di Halaman Report -->
           <button id="btnBackToInput" onclick="lockAndBackToInput()" class="hidden text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-3 py-1.5 rounded-lg shadow-sm transition flex items-center gap-1">
             <span>&larr; Form Input (Kunci Report)</span>
-          </button>
-
-          <!-- Tombol Logout -->
-          <button onclick="logoutApp()" class="text-xs bg-rose-700 hover:bg-rose-800 text-white font-semibold px-3 py-1.5 rounded-lg transition" title="Keluar dari sistem">
-            Keluar
           </button>
         </div>
       </div>
@@ -368,17 +329,16 @@
 
   <script>
     // =========================================================================
-    // KONFIGURASI URL GOOGLE APPS SCRIPT (TANPA PASSWORD DI SISI CLIENT)
+    // KONFIGURASI URL GOOGLE APPS SCRIPT
     // =========================================================================
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxmA4gmoO3D_lV0ZJ_dR5j5FbC8JJd8AQJtvkHvW1JiMV3nzHJ-iYF1KzYHBPUHyl1xow/exec";
-    const SESSION_PIN_KEY = "ksp_active_pin";
     const SESSION_ADMIN_PIN_KEY = "ksp_admin_pin";
 
     let allRecords = [];
     let barChartInstance = null;
     let doughnutChartInstance = null;
 
-    // Helper kirim request POST aman ke Google Apps Script
+    // Helper kirim request POST ke Google Apps Script
     async function callGasApi(payloadObj) {
       const response = await fetch(SCRIPT_URL, {
         method: "POST",
@@ -389,62 +349,7 @@
     }
 
     // =========================================================================
-    // 1. AUTENTIKASI LOGIN UTAMA
-    // =========================================================================
-    document.addEventListener("DOMContentLoaded", () => {
-      const savedPin = sessionStorage.getItem(SESSION_PIN_KEY);
-      if (savedPin) {
-        unlockMainApp();
-      } else {
-        setTimeout(() => document.getElementById("appLoginPassword").focus(), 100);
-      }
-    });
-
-    async function handleAppLogin(e) {
-      e.preventDefault();
-      const pinInput = document.getElementById("appLoginPassword").value.trim();
-      const btn = document.getElementById("btnAppLogin");
-      const errEl = document.getElementById("loginErrorMsg");
-
-      errEl.classList.add("hidden");
-      btn.disabled = true;
-      btn.innerHTML = "<span>Memverifikasi ke Server...</span>";
-
-      try {
-        const res = await callGasApi({ action: "login", pin: pinInput });
-        if (res.status === "success") {
-          sessionStorage.setItem(SESSION_PIN_KEY, pinInput);
-          document.getElementById("appLoginPassword").value = "";
-          unlockMainApp();
-        } else {
-          errEl.textContent = res.message || "Password salah.";
-          errEl.classList.remove("hidden");
-        }
-      } catch (err) {
-        errEl.textContent = "Gagal terhubung ke server Google. Periksa koneksi internet.";
-        errEl.classList.remove("hidden");
-      } finally {
-        btn.disabled = false;
-        btn.innerHTML = "<span>Masuk ke Sistem</span>";
-      }
-    }
-
-    function unlockMainApp() {
-      document.getElementById("loginGate").classList.add("hidden");
-      document.getElementById("mainAppContainer").classList.remove("hidden");
-    }
-
-    function logoutApp() {
-      sessionStorage.removeItem(SESSION_PIN_KEY);
-      sessionStorage.removeItem(SESSION_ADMIN_PIN_KEY);
-      allRecords = [];
-      document.getElementById("mainAppContainer").classList.add("hidden");
-      document.getElementById("loginGate").classList.remove("hidden");
-      switchPage("input");
-    }
-
-    // =========================================================================
-    // 2. AUTENTIKASI ADMIN REPORT (SERVER-SIDE)
+    // 1. AUTENTIKASI ADMIN REPORT (SERVER-SIDE)
     // =========================================================================
     function isReportUnlocked() {
       return Boolean(sessionStorage.getItem(SESSION_ADMIN_PIN_KEY));
@@ -520,6 +425,7 @@
     function lockAndBackToInput() {
       sessionStorage.removeItem(SESSION_ADMIN_PIN_KEY);
       allRecords = []; // Hapus data dari memori browser saat report dikunci
+      document.getElementById("syncStatus").textContent = "Siap Input";
       switchPage("input");
     }
 
@@ -545,7 +451,7 @@
     }
 
     // =========================================================================
-    // 3. LOGIKA FORM INPUT & SUBMIT KE GOOGLE APPS SCRIPT
+    // 2. LOGIKA FORM INPUT & SUBMIT KE GOOGLE APPS SCRIPT
     // =========================================================================
     function checkShowOpsiPengajuan() {
       const zipVal = document.getElementById("zipcode_seharusnya").value.trim();
@@ -583,8 +489,6 @@
 
     document.getElementById("subzipForm").addEventListener("submit", async function(e) {
       e.preventDefault();
-      const activePin = sessionStorage.getItem(SESSION_PIN_KEY);
-      if (!activePin) return logoutApp();
 
       const selectedOpsi = document.querySelector('input[name="jenis_pengajuan"]:checked');
       if (!selectedOpsi) {
@@ -614,7 +518,6 @@
       try {
         const res = await callGasApi({
           action: "submit",
-          pin: activePin,
           data: formData
         });
 
@@ -625,7 +528,7 @@
           banner.classList.remove("hidden");
           setTimeout(() => banner.classList.add("hidden"), 6000);
         } else {
-          alert("Gagal menyimpan: " + (res.message || "Sesi tidak valid"));
+          alert("Gagal menyimpan: " + (res.message || "Terjadi kesalahan pada server."));
         }
       } catch (error) {
         alert("Gagal terhubung ke Google Spreadsheet. Silakan coba lagi.");
@@ -636,7 +539,7 @@
     });
 
     // =========================================================================
-    // 4. RENDER CHART & DASHBOARD REPORT
+    // 3. RENDER CHART & DASHBOARD REPORT
     // =========================================================================
     function updateCharts(filteredData, groupedData) {
       const internalCount = filteredData.filter(d => !d.loncat_cabang).length;

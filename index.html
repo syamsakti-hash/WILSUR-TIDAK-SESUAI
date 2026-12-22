@@ -504,7 +504,7 @@
 
       <!-- =================================================================== -->
 
-      <!-- PANEL PEMBANDING MASTER WILSUR & DETEKSI SUBZIP BARU                -->
+      <!-- PANEL PEMBANDING MASTER WILSUR & 2 OPSI AUTO-CEKLIS                 -->
 
       <!-- =================================================================== -->
 
@@ -516,7 +516,7 @@
 
             <div class="flex flex-wrap items-center gap-2">
 
-              <h3 class="text-base font-bold text-slate-900">Pembanding Master Wilsur & Deteksi Subzip Baru</h3>
+              <h3 class="text-base font-bold text-slate-900">Pembanding Master Wilsur &amp; Auto-Ceklis Subzip</h3>
 
               <span id="masterStatusBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
 
@@ -528,7 +528,9 @@
 
             <p class="text-xs text-slate-500 mt-1">
 
-              Upload <strong>File Master Awal</strong> 1x ke Spreadsheet, lalu ke depannya cukup upload <strong>File Wilsur Update</strong> untuk mendeteksi subzip baru pada Zipcode Seharusnya sekaligus memperbarui Master di Spreadsheet &amp; <strong>auto-ceklis otomatis</strong>.
+              <strong>Opsi 1:</strong> Upload File 1 (Master Awal) lalu File 2 (Update) untuk deteksi selisih &amp; auto-ceklis.<br>
+
+              <strong>Opsi 2:</strong> Jika File 1 sudah tidak ada, klik <strong>Cek Langsung dari Master</strong> untuk mencocokkan pengajuan dengan isi <code>MASTER_WILSUR</code> saat ini.
 
             </p>
 
@@ -560,7 +562,19 @@
 
               class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3.5 py-2 rounded-lg shadow-sm transition flex items-center gap-1.5">
 
-              <span>2. Upload File Update & Bandingkan (File 2)</span>
+              <span>2. Upload File Update &amp; Bandingkan (File 2)</span>
+
+            </button>
+
+
+
+            <button type="button" id="btnCheckFromMaster" onclick="handleCheckDirectlyFromMaster()"
+
+              class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-lg shadow-sm transition flex items-center gap-1.5"
+
+              title="Cocokkan langsung semua pengajuan ke data MASTER_WILSUR yang tersimpan di Spreadsheet tanpa perlu File 1">
+
+              <span>3. Cek &amp; Auto-Ceklis dari Master</span>
 
             </button>
 
@@ -592,7 +606,7 @@
 
 
 
-        <!-- Hasil Perbandingan Zipcode Seharusnya -->
+        <!-- Hasil Perbandingan Zipcode Seharusnya (Opsi 1) -->
 
         <div id="comparisonResultArea" class="hidden space-y-4">
 
@@ -623,6 +637,44 @@
 
 
           <div id="comparisonCardsContainer" class="grid grid-cols-1 gap-4"></div>
+
+        </div>
+
+
+
+        <!-- Hasil Pengecekan Langsung dari Master Spreadsheet (Opsi 2) -->
+
+        <div id="masterCheckResultArea" class="hidden space-y-4">
+
+          <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
+
+            <div class="text-xs text-slate-800 space-y-0.5" id="masterCheckSummaryText"></div>
+
+            <div class="flex flex-wrap items-center gap-2">
+
+              <select id="filterMasterCheckMode" onchange="renderMasterCheckCards()" class="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white">
+
+                <option value="MATCHED_ONLY">Tampilkan yang Cocok / Auto-Ceklis Saja</option>
+
+                <option value="UNMATCHED_ONLY">Tampilkan yang Belum Cocok</option>
+
+                <option value="ALL">Semua Pengajuan</option>
+
+              </select>
+
+              <button type="button" onclick="exportMasterCheckExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-lg transition">
+
+                Export Hasil Cek Master
+
+              </button>
+
+            </div>
+
+          </div>
+
+
+
+          <div id="masterCheckCardsContainer" class="grid grid-cols-1 gap-4"></div>
 
         </div>
 
@@ -810,6 +862,8 @@
 
     let lastComparisonResults = [];
 
+    let lastMasterCheckResults = [];
+
 
 
     // Helper kirim request POST ke Google Apps Script
@@ -996,6 +1050,8 @@
 
           if (lastComparisonResults.length > 0) renderComparisonCards();
 
+          if (lastMasterCheckResults.length > 0) renderMasterCheckCards();
+
           statusEl.textContent = "Data Terkini";
 
         }
@@ -1018,7 +1074,11 @@
 
       lastComparisonResults = [];
 
+      lastMasterCheckResults = [];
+
       document.getElementById("comparisonResultArea").classList.add("hidden");
+
+      document.getElementById("masterCheckResultArea").classList.add("hidden");
 
       document.getElementById("syncStatus").textContent = "Siap Input";
 
@@ -1322,6 +1382,8 @@
 
           if (lastComparisonResults.length > 0) renderComparisonCards();
 
+          if (lastMasterCheckResults.length > 0) renderMasterCheckCards();
+
         } else {
 
           checkboxEl.checked = !isChecked;
@@ -1348,9 +1410,23 @@
 
     // =========================================================================
 
-    // 4. MASTER WILSUR UPLOAD & PEMBANDING FILE UPDATE (DENGAN AUTO-CEKLIS)
+    // 4. MASTER WILSUR UPLOAD, PEMBANDING (OPSI 1) & CEK LANGSUNG (OPSI 2)
 
     // =========================================================================
+
+    function setWilsurButtonsDisabled(disabled) {
+
+      ["btnUploadMaster", "btnCompareUpdate", "btnCheckFromMaster"].forEach(id => {
+
+        const el = document.getElementById(id);
+
+        if (el) el.disabled = disabled;
+
+      });
+
+    }
+
+
 
     function setWilsurProgress(visible, text = "", percent = 0) {
 
@@ -1403,8 +1479,6 @@
             }
 
 
-
-            // Normalisasi nama kolom header (case-insensitive)
 
             const normalized = rawJson.map(row => {
 
@@ -1476,6 +1550,102 @@
 
 
 
+    // Helper: Ekstrak token pencocokan dari teks "No. Dusun / No. RW Seharusnya"
+
+    function extractSubzipTokens(rawText) {
+
+      const text = String(rawText || "").toUpperCase().replace(/[^A-Z0-9\s]/g, " ");
+
+      const tokens = new Set();
+
+
+
+      // Ambil angka (contoh: "02", "2", "005", "5")
+
+      const numbers = text.match(/\d+/g) || [];
+
+      numbers.forEach(n => {
+
+        const numInt = parseInt(n, 10);
+
+        if (!isNaN(numInt)) {
+
+          tokens.add(String(numInt));                 // misal: "2" atau "5"
+
+          tokens.add(String(numInt).padStart(2, "0")); // misal: "02" atau "05"
+
+          tokens.add(String(numInt).padStart(3, "0")); // misal: "002" atau "005"
+
+        }
+
+      });
+
+
+
+      // Ambil kata kunci nama dusun / lingkungan (>= 4 huruf, abaikan stopword umum)
+
+      const stopWords = new Set(["DUSUN", "DSN", "RW", "RT", "LINGKUNGAN", "LINGK", "BLOK", "KAMPUNG", "KP", "DESA", "KEL", "KELURAHAN", "NO", "NOMOR", "DAN", "ATAU"]);
+
+      text.split(/\s+/).forEach(w => {
+
+        if (w.length >= 4 && !stopWords.has(w) && !/^\d+$/.test(w)) {
+
+          tokens.add(w);
+
+        }
+
+      });
+
+
+
+      return Array.from(tokens);
+
+    }
+
+
+
+    function doesMasterDescMatchInput(descText, rawInputText) {
+
+      const desc = String(descText || "").toUpperCase();
+
+      const raw = String(rawInputText || "").toUpperCase().trim();
+
+      if (!desc || !raw) return false;
+
+
+
+      // Kecocokan langsung substring (jika user input persis)
+
+      if (raw.length >= 3 && desc.includes(raw)) return true;
+
+
+
+      const tokens = extractSubzipTokens(raw);
+
+      if (tokens.length === 0) return false;
+
+
+
+      return tokens.some(tok => {
+
+        if (/^\d+$/.test(tok)) {
+
+          // Untuk angka, pastikan batas kata agar "2" tidak salah cocok dengan "12" atau "20"
+
+          const regex = new RegExp(`(^|\\D)0*${parseInt(tok, 10)}(\\D|$)`);
+
+          return regex.test(desc);
+
+        }
+
+        return desc.includes(tok);
+
+      });
+
+    }
+
+
+
     // STEP A: Upload File 1 (Master Awal) ke Spreadsheet dalam batch
 
     async function handleUploadMasterAwal(event) {
@@ -1502,13 +1672,7 @@
 
 
 
-      const btnMaster = document.getElementById("btnUploadMaster");
-
-      const btnCompare = document.getElementById("btnCompareUpdate");
-
-      btnMaster.disabled = true;
-
-      btnCompare.disabled = true;
+      setWilsurButtonsDisabled(true);
 
 
 
@@ -1574,9 +1738,7 @@
 
       } finally {
 
-        btnMaster.disabled = false;
-
-        btnCompare.disabled = false;
+        setWilsurButtonsDisabled(false);
 
       }
 
@@ -1584,7 +1746,7 @@
 
 
 
-    // STEP B: Upload File 2 (Update) -> Bandingkan dengan Master -> Auto Append -> Auto Checklist
+    // OPSI 1 (STEP B): Upload File 2 (Update) -> Bandingkan dengan Master -> Auto Append -> Auto Checklist
 
     async function handleCompareWilsurUpdate(event) {
 
@@ -1602,13 +1764,7 @@
 
 
 
-      const btnMaster = document.getElementById("btnUploadMaster");
-
-      const btnCompare = document.getElementById("btnCompareUpdate");
-
-      btnMaster.disabled = true;
-
-      btnCompare.disabled = true;
+      setWilsurButtonsDisabled(true);
 
 
 
@@ -1658,8 +1814,6 @@
 
 
 
-        // Index Master: key unik = ZIP|SUBZIP|KODE_CABANG
-
         const masterKeySet = new Set();
 
         const masterByZip = {};
@@ -1681,8 +1835,6 @@
         });
 
 
-
-        // Index Updated File & deteksi semua baris baru yang belum ada di Master
 
         const updateByZip = {};
 
@@ -1719,8 +1871,6 @@
         });
 
 
-
-        // Kumpulkan daftar Zipcode Seharusnya dari seluruh data pengajuan cabang
 
         const targetZipMap = {};
 
@@ -1761,8 +1911,6 @@
         });
 
 
-
-        // Bangun hasil perbandingan per target ZIP
 
         const results = Object.values(targetZipMap).map(entry => {
 
@@ -1818,8 +1966,6 @@
 
 
 
-        // 4/5 Otomatis simpan baris subzip baru ke MASTER_WILSUR di Google Spreadsheet
-
         if (brandNewMasterRows.length > 0) {
 
           setWilsurProgress(true, `4/5 Menyimpan ${brandNewMasterRows.length} baris subzip baru ke MASTER_WILSUR...`, 72);
@@ -1851,8 +1997,6 @@
         }
 
 
-
-        // 5/5 AUTO-CHECKLIST OTOMATIS: Centang & simpan ke Spreadsheet jika Zipcode memiliki penambahan subzip baru
 
         const ordersToAutoCheck = [];
 
@@ -1976,15 +2120,245 @@
 
       } finally {
 
-        btnMaster.disabled = false;
-
-        btnCompare.disabled = false;
+        setWilsurButtonsDisabled(false);
 
       }
 
     }
 
 
+
+    // OPSI 2: Cek & Auto-Ceklis Langsung dari MASTER_WILSUR di Spreadsheet (Tanpa File 1)
+
+    async function handleCheckDirectlyFromMaster() {
+
+      const adminPin = sessionStorage.getItem(SESSION_ADMIN_PIN_KEY);
+
+      if (!adminPin) return openReportAuth();
+
+
+
+      if (allRecords.length === 0) {
+
+        alert("Belum ada data pengajuan untuk diperiksa.");
+
+        return;
+
+      }
+
+
+
+      setWilsurButtonsDisabled(true);
+
+
+
+      try {
+
+        setWilsurProgress(true, "1/3 Mengambil data Master Wilsur dari Google Spreadsheet...", 20);
+
+        const masterRes = await callGasApi({
+
+          action: "get_master_wilsur",
+
+          pin: adminPin
+
+        });
+
+
+
+        if (masterRes.status !== "success") {
+
+          throw new Error(masterRes.message || "Gagal mengambil data Master dari Spreadsheet.");
+
+        }
+
+
+
+        const masterRows = masterRes.rows || [];
+
+        if (masterRows.length === 0) {
+
+          setWilsurProgress(false);
+
+          alert("Sheet MASTER_WILSUR di Spreadsheet masih kosong.");
+
+          return;
+
+        }
+
+
+
+        setWilsurProgress(true, "2/3 Mencocokkan tiap pengajuan dengan Subzip di Master...", 55);
+
+
+
+        const masterByZip = {};
+
+        masterRows.forEach(r => {
+
+          const [zip, subzip, desc, kodeCab, namaCab, kelurahan] = r;
+
+          if (!masterByZip[zip]) masterByZip[zip] = [];
+
+          masterByZip[zip].push({ subzip, desc, kodeCab, namaCab, kelurahan });
+
+        });
+
+
+
+        const checkResults = allRecords.map(rec => {
+
+          const rawTarget = String(rec.zipcode_seharusnya || "").trim();
+
+          const rawInitial = String(rec.zipcode || "").trim();
+
+          const isValid5Digit = /^\d{5}$/.test(rawTarget);
+
+          const effectiveZip = isValid5Digit ? rawTarget : (/^\d{5}$/.test(rawInitial) ? rawInitial : rawTarget);
+
+
+
+          const zipRowsInMaster = masterByZip[effectiveZip] || [];
+
+          const matchedSubzips = zipRowsInMaster.filter(m => doesMasterDescMatchInput(m.desc, rec.subzip_seharusnya));
+
+
+
+          return {
+
+            record: rec,
+
+            effectiveZip,
+
+            totalInMasterForZip: zipRowsInMaster.length,
+
+            matchedSubzips,
+
+            isMatched: matchedSubzips.length > 0,
+
+            wasAutoCheckedNow: false
+
+          };
+
+        });
+
+
+
+        lastMasterCheckResults = checkResults;
+
+
+
+        // Auto-ceklis untuk pengajuan yang cocok & belum tercentang
+
+        const toAutoCheck = checkResults.filter(item => item.isMatched && !item.record.sudah_ditambahkan);
+
+        let autoCheckedCount = 0;
+
+
+
+        if (toAutoCheck.length > 0) {
+
+          for (let i = 0; i < toAutoCheck.length; i++) {
+
+            const item = toAutoCheck[i];
+
+            const ord = item.record;
+
+            const pct = 60 + ((i / toAutoCheck.length) * 35);
+
+            setWilsurProgress(true, `3/3 Auto-ceklis ${i + 1}/${toAutoCheck.length}: Order ${ord.nomor_order}...`, pct);
+
+
+
+            try {
+
+              const chkRes = await callGasApi({
+
+                action: "toggle_status",
+
+                pin: adminPin,
+
+                row_index: ord.row_index,
+
+                nomor_order: ord.nomor_order,
+
+                checked: true
+
+              });
+
+
+
+              if (chkRes.status === "success") {
+
+                const targetRec = allRecords.find(r => r.row_index === ord.row_index || r.nomor_order === ord.nomor_order);
+
+                if (targetRec) targetRec.sudah_ditambahkan = true;
+
+                ord.sudah_ditambahkan = true;
+
+                item.wasAutoCheckedNow = true;
+
+                autoCheckedCount++;
+
+              }
+
+            } catch (chkErr) {
+
+              console.error(`Gagal auto-ceklis order ${ord.nomor_order}:`, chkErr);
+
+            }
+
+          }
+
+        }
+
+
+
+        const matchedTotal = checkResults.filter(x => x.isMatched).length;
+
+        const unmatchedTotal = checkResults.length - matchedTotal;
+
+
+
+        document.getElementById("masterCheckSummaryText").innerHTML = `
+
+          <div><strong>Hasil Pengecekan Langsung ke <code>MASTER_WILSUR</code>:</strong> <strong>${matchedTotal} pengajuan cocok</strong>, <strong>${unmatchedTotal} belum cocok</strong>.</div>
+
+          <div class="text-[11px] text-emerald-700 font-semibold mt-0.5">Auto-Ceklis Baru: <strong>${autoCheckedCount} pengajuan</strong> otomatis ditandai <em>Sudah Ditambahkan</em> dan tersimpan ke Spreadsheet.</div>
+
+        `;
+
+
+
+        document.getElementById("masterCheckResultArea").classList.remove("hidden");
+
+        renderMasterCheckCards();
+
+        renderDashboard();
+
+
+
+        setWilsurProgress(true, `Selesai! ${autoCheckedCount} pengajuan baru otomatis diceklis.`, 100);
+
+        setTimeout(() => setWilsurProgress(false), 4000);
+
+      } catch (err) {
+
+        alert("Gagal mengecek dari Master: " + err.message);
+
+        setWilsurProgress(false);
+
+      } finally {
+
+        setWilsurButtonsDisabled(false);
+
+      }
+
+    }
+
+
+
+    // Render Kartu Opsi 1 (Pembanding File 1 vs File 2)
 
     function renderComparisonCards() {
 
@@ -2038,7 +2412,9 @@
 
                 <span class="font-bold text-slate-800">Cabang ${freshRec.id_cabang}</span> •
 
-                <span class="font-mono text-blue-700">${freshRec.nomor_order}</span> (${freshRec.nama_calon_anggota}) &rarr;
+                <span class="font-mono text-blue-700">${freshRec.nomor_order}</span> (${freshRec.nama_calon_anggota}) &bull;
+
+                <span class="font-mono text-slate-500">Subzip Awal: ${freshRec.subzip}</span> &rarr;
 
                 <span class="font-semibold text-emerald-700">Pengajuan: ${freshRec.subzip_seharusnya}</span>
 
@@ -2174,6 +2550,170 @@
 
 
 
+    // Render Kartu Opsi 2 (Detail Verifikasi Satu per Satu dari Master)
+
+    function renderMasterCheckCards() {
+
+      const mode = document.getElementById("filterMasterCheckMode")?.value || "MATCHED_ONLY";
+
+      const container = document.getElementById("masterCheckCardsContainer");
+
+
+
+      const listToShow = lastMasterCheckResults.filter(item => {
+
+        if (mode === "MATCHED_ONLY") return item.isMatched;
+
+        if (mode === "UNMATCHED_ONLY") return !item.isMatched;
+
+        return true;
+
+      });
+
+
+
+      if (listToShow.length === 0) {
+
+        container.innerHTML = `
+
+          <div class="text-center py-6 bg-slate-50 rounded-xl border border-dashed border-slate-300 text-xs text-slate-500">
+
+            Tidak ada data pengajuan untuk filter tampilan ini.
+
+          </div>`;
+
+        return;
+
+      }
+
+
+
+      container.innerHTML = listToShow.map(item => {
+
+        const rec = allRecords.find(r => r.row_index === item.record.row_index) || item.record;
+
+        const isChecked = Boolean(rec.sudah_ditambahkan);
+
+
+
+        const matchTable = item.isMatched ? `
+
+          <div class="mt-2.5 overflow-x-auto border border-emerald-200 rounded-lg">
+
+            <table class="w-full text-left text-[11px] border-collapse">
+
+              <thead>
+
+                <tr class="bg-emerald-50 text-emerald-900 border-b border-emerald-200">
+
+                  <th class="p-2 font-bold">Subzip di Master</th>
+
+                  <th class="p-2 font-bold">Deskripsi Subzip (Dusun / RW)</th>
+
+                  <th class="p-2 font-bold">Kelurahan</th>
+
+                  <th class="p-2 font-bold">Cabang</th>
+
+                </tr>
+
+              </thead>
+
+              <tbody class="divide-y divide-emerald-100 bg-white">
+
+                ${item.matchedSubzips.map(s => `
+
+                  <tr class="hover:bg-emerald-50/40">
+
+                    <td class="p-2 font-mono font-bold text-emerald-700">${s.subzip}</td>
+
+                    <td class="p-2 font-medium text-slate-800">${s.desc}</td>
+
+                    <td class="p-2 text-slate-600">${s.kelurahan}</td>
+
+                    <td class="p-2 font-semibold text-slate-700">${s.kodeCab} - ${s.namaCab}</td>
+
+                  </tr>
+
+                `).join("")}
+
+              </tbody>
+
+            </table>
+
+          </div>
+
+        ` : `<div class="mt-2 text-[11px] text-slate-500 italic">Tidak ditemukan deskripsi subzip yang cocok untuk "${rec.subzip_seharusnya}" di ZIP ${item.effectiveZip} (total ${item.totalInMasterForZip} subzip di Master).</div>`;
+
+
+
+        return `
+
+          <div class="border ${item.isMatched ? "border-emerald-300 bg-emerald-50/20" : "border-slate-200 bg-slate-50/60"} rounded-xl p-4">
+
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2.5 border-b border-slate-200/80">
+
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+
+                <span class="font-extrabold font-mono bg-blue-900 text-white px-2 py-0.5 rounded">ZIP ${item.effectiveZip}</span>
+
+                <span class="font-bold text-slate-800">Cabang ${rec.id_cabang}</span>
+
+                <span class="font-mono text-blue-700 font-semibold">${rec.nomor_order}</span>
+
+                <span class="text-slate-600">(${rec.nama_calon_anggota})</span>
+
+                ${item.wasAutoCheckedNow ? `<span class="text-[10px] bg-emerald-600 text-white font-bold px-2 py-0.5 rounded-full">Baru Auto-Ceklis</span>` : ""}
+
+              </div>
+
+
+
+              <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1 rounded-lg border border-slate-200 bg-white">
+
+                <input type="checkbox" ${isChecked ? "checked" : ""}
+
+                  onchange="toggleAddedCheckbox(this, ${rec.row_index}, '${rec.nomor_order}')"
+
+                  class="w-3.5 h-3.5 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500">
+
+                <span class="text-[11px] font-bold ${isChecked ? "text-emerald-700" : "text-slate-500"}">
+
+                  ${isChecked ? "Sudah Ditambahkan" : "Belum Ditambahkan"}
+
+                </span>
+
+              </label>
+
+            </div>
+
+
+
+            <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+
+              <span class="bg-slate-200/80 text-slate-800 px-2 py-0.5 rounded font-mono">Subzip Awal: <strong>${rec.subzip}</strong></span>
+
+              <span class="text-slate-400 font-bold">&rarr;</span>
+
+              <span class="bg-blue-100 text-blue-900 px-2 py-0.5 rounded">Pengajuan: <strong>${rec.subzip_seharusnya}</strong></span>
+
+              ${rec.loncat_cabang ? `<span class="bg-amber-100 text-amber-900 px-2 py-0.5 rounded font-semibold">Loncat ke: ${rec.cabang_pemilik_seharusnya}</span>` : ""}
+
+            </div>
+
+
+
+            ${matchTable}
+
+          </div>
+
+        `;
+
+      }).join("");
+
+    }
+
+
+
     function exportComparisonExcel() {
 
       if (!lastComparisonResults.length) return alert("Belum ada hasil pembandingan untuk diexport.");
@@ -2204,7 +2744,7 @@
 
             "Cabang": "-",
 
-            "Order Pengajuan Terkait": item.orders.map(o => `${o.nomor_order} (${o.subzip_seharusnya})`).join("; ")
+            "Order Pengajuan Terkait": item.orders.map(o => `${o.nomor_order} (Subzip Awal: ${o.subzip} -> ${o.subzip_seharusnya})`).join("; ")
 
           });
 
@@ -2230,7 +2770,7 @@
 
               "Cabang": `${s.kodeCab} - ${s.namaCab}`,
 
-              "Order Pengajuan Terkait": item.orders.map(o => `${o.nomor_order} (${o.subzip_seharusnya})`).join("; ")
+              "Order Pengajuan Terkait": item.orders.map(o => `${o.nomor_order} (Subzip Awal: ${o.subzip} -> ${o.subzip_seharusnya})`).join("; ")
 
             });
 
@@ -2249,6 +2789,56 @@
       XLSX.utils.book_append_sheet(wb, ws, "Hasil_Pembanding_Wilsur");
 
       XLSX.writeFile(wb, `Hasil_Pembanding_Wilsur_${new Date().toISOString().slice(0, 10)}.xlsx`);
+
+    }
+
+
+
+    function exportMasterCheckExcel() {
+
+      if (!lastMasterCheckResults.length) return alert("Belum ada hasil pengecekan Master untuk diexport.");
+
+
+
+      const rows = lastMasterCheckResults.map(item => {
+
+        const rec = item.record;
+
+        return {
+
+          "Nomor Order": rec.nomor_order,
+
+          "ID Cabang": rec.id_cabang,
+
+          "Nama Calon Anggota": rec.nama_calon_anggota,
+
+          "Zipcode Awal": rec.zipcode,
+
+          "Zipcode Seharusnya": item.effectiveZip,
+
+          "Subzip Awal": rec.subzip,
+
+          "No. Dusun / RW Pengajuan": rec.subzip_seharusnya,
+
+          "Status Cek Master": item.isMatched ? "COCOK DITEMUKAN" : "BELUM COCOK",
+
+          "Subzip Ditemukan di Master": item.matchedSubzips.map(m => `${m.subzip} (${m.desc})`).join("; ") || "-",
+
+          "Sudah Ditambahkan": rec.sudah_ditambahkan ? "SUDAH" : "BELUM"
+
+        };
+
+      });
+
+
+
+      const ws = XLSX.utils.json_to_sheet(rows);
+
+      const wb = XLSX.utils.book_new();
+
+      XLSX.utils.book_append_sheet(wb, ws, "Hasil_Cek_Master_Wilsur");
+
+      XLSX.writeFile(wb, `Hasil_Cek_Master_Wilsur_${new Date().toISOString().slice(0, 10)}.xlsx`);
 
     }
 

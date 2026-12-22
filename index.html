@@ -1,1371 +1,2827 @@
 <!DOCTYPE html>
+
 <html lang="id">
+
 <head>
+
   <meta charset="UTF-8">
+
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
   <title>Sistem Pendataan & Report Mapping Cabang</title>
+
   <script src="https://cdn.tailwindcss.com"></script>
+
   <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
   <style>
+
     body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+
     .watermark {
+
       position: fixed;
+
       bottom: 12px;
+
       right: 16px;
+
       font-size: 12px;
+
       font-weight: 600;
+
       color: rgba(71, 85, 105, 0.55);
+
       pointer-events: none;
+
       z-index: 50;
+
       animation: pulseOpacity 3s infinite ease-in-out;
+
     }
+
     @keyframes pulseOpacity {
+
       0%, 100% { opacity: 0.45; }
+
       50% { opacity: 0.85; }
+
     }
+
   </style>
+
 </head>
+
 <body class="text-slate-800 pb-16">
 
+
+
   <!-- ===================================================================== -->
+
   <!-- KONTEN UTAMA APLIKASI (LANGSUNG TERBUKA TANPA LOGIN AWAL)             -->
+
   <!-- ===================================================================== -->
+
   <div id="mainAppContainer">
 
+
+
     <!-- Header -->
+
     <header class="bg-blue-900 text-white shadow-md sticky top-0 z-40">
+
       <div class="max-w-7xl mx-auto px-4 py-3.5 flex flex-col sm:flex-row justify-between items-center gap-3">
+
         <div>
+
           <h1 class="text-lg sm:text-xl font-bold tracking-tight">Sistem Pendataan & Report Mapping</h1>
+
           <p class="text-xs text-blue-200">Validasi Mapping Zipcode, No. Dusun / No. RW & Pemindahan Coverage Cabang</p>
+
         </div>
 
+
+
         <div class="flex flex-wrap items-center gap-2">
+
           <span id="syncStatus" class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-600 text-white font-medium">
+
             Siap Input
+
           </span>
 
+
+
           <!-- Tombol Khusus Membuka Report Admin -->
+
           <button id="btnAdminReport" onclick="openReportAuth()" class="text-xs bg-blue-950/80 hover:bg-blue-950 text-blue-200 hover:text-white font-semibold px-3 py-1.5 rounded-lg border border-blue-700/80 transition flex items-center gap-1.5" title="Akses Khusus Admin Report">
+
             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 text-amber-400" viewBox="0 0 20 20" fill="currentColor">
+
               <path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd" />
+
             </svg>
+
             <span>Report Admin</span>
+
           </button>
+
+
 
           <!-- Tombol Kembali & Kunci saat berada di Halaman Report -->
+
           <button id="btnBackToInput" onclick="lockAndBackToInput()" class="hidden text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-3 py-1.5 rounded-lg shadow-sm transition flex items-center gap-1">
+
             <span>&larr; Form Input (Kunci Report)</span>
+
           </button>
+
         </div>
+
       </div>
+
     </header>
 
+
+
     <!-- ===================================================================== -->
+
     <!-- MODAL PASSWORD HALAMAN REPORT (VERIFIKASI SERVER)                     -->
+
     <!-- ===================================================================== -->
+
     <div id="passwordModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+
       <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full p-6">
+
         <div class="flex items-center gap-2.5 mb-3">
+
           <div class="w-9 h-9 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center font-bold">
+
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+
               <path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd" />
+
             </svg>
+
           </div>
+
           <div>
+
             <h3 class="text-base font-bold text-slate-900">Verifikasi Admin Report</h3>
+
             <p class="text-[11px] text-slate-500">Password diverifikasi langsung ke server Google.</p>
+
           </div>
+
         </div>
+
+
 
         <form id="passwordForm" onsubmit="verifyReportPassword(event)" class="space-y-3 mt-4">
+
           <div>
+
             <input type="password" id="reportPasswordInput" placeholder="Masukkan password admin..." required
+
               class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+
             <p id="passwordErrorMsg" class="hidden text-xs text-rose-600 font-semibold mt-1.5"></p>
+
           </div>
+
           <div class="flex justify-end gap-2 pt-1">
+
             <button type="button" onclick="closePasswordModal()" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+
               Batal
+
             </button>
+
             <button type="submit" id="btnVerifyReport" class="px-4 py-2 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl shadow-sm transition">
+
               Buka Report
+
             </button>
+
           </div>
+
         </form>
+
       </div>
+
     </div>
 
+
+
     <!-- ===================================================================== -->
+
     <!-- PAGE 1: FORM INPUT DATA                                               -->
+
     <!-- ===================================================================== -->
+
     <section id="page-input" class="max-w-3xl mx-auto px-4 mt-8">
+
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-8">
+
         <div class="border-b border-slate-100 pb-4 mb-6">
+
           <h2 class="text-lg font-bold text-slate-800">Formulir Pengajuan Mapping Area</h2>
+
           <p class="text-xs text-slate-500 mt-0.5">Data dikirim terenkripsi ke Google Spreadsheet tanpa menyimpan cache sensitif di perangkat.</p>
+
         </div>
+
+
 
         <form id="subzipForm" class="space-y-4">
+
           <div>
+
             <label class="block text-xs font-semibold text-slate-700 mb-1.5">ID Cabang *</label>
+
             <input type="text" id="id_cabang" required placeholder="Contoh: 0102 / CBG-SRG"
+
               class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 uppercase">
+
           </div>
 
+
+
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
             <div>
+
               <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nomor Order *</label>
+
               <input type="text" id="nomor_order" required placeholder="Contoh: ORD-2026001"
+
                 class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 uppercase">
+
             </div>
+
             <div>
+
               <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nama Calon Anggota *</label>
+
               <input type="text" id="nama_calon_anggota" required placeholder="Nama Lengkap Calon Anggota"
+
                 class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 uppercase">
+
             </div>
+
           </div>
+
+
 
           <!-- Baris Zipcode & Subzip Saat Ini -->
+
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
             <div>
+
               <label class="block text-xs font-semibold text-slate-700 mb-1.5">Zipcode Saat Ini *</label>
+
               <input type="text" id="zipcode" required maxlength="5" placeholder="14871"
+
                 class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono">
+
             </div>
+
             <div>
+
               <label class="block text-xs font-semibold text-slate-700 mb-1.5">Subzip Saat Ini *</label>
+
               <input type="text" id="subzip" required placeholder="0801"
+
                 class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono">
+
             </div>
+
           </div>
+
+
 
           <!-- Baris Zipcode Seharusnya & No. Dusun / No. RW Seharusnya -->
+
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-blue-50/60 border border-blue-200/80 p-3.5 rounded-xl">
+
             <div>
+
               <label class="block text-xs font-bold text-blue-900 mb-1.5">Zipcode Seharusnya *</label>
+
               <input type="text" id="zipcode_seharusnya" required maxlength="5" placeholder="14872"
+
                 oninput="checkShowOpsiPengajuan()"
+
                 class="w-full px-3.5 py-2.5 text-sm bg-white border border-blue-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono">
+
             </div>
+
             <div>
+
               <label class="block text-xs font-bold text-blue-900 mb-1.5">No. Dusun / No. RW Seharusnya *</label>
+
               <input type="text" id="subzip_seharusnya" required placeholder="Contoh: Dusun 02 / RW 005"
+
                 oninput="checkShowOpsiPengajuan()"
+
                 class="w-full px-3.5 py-2.5 text-sm bg-white border border-blue-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 uppercase">
+
             </div>
+
           </div>
+
+
 
           <!-- 2 Opsi Dinamis -->
+
           <div id="boxOpsiPengajuan" class="hidden space-y-3 pt-1">
+
             <label class="block text-xs font-bold text-slate-800">Pilih Jenis Pengajuan Mapping *</label>
+
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+
               <label class="flex items-start gap-3 cursor-pointer select-none bg-blue-50/70 border border-blue-200 p-3.5 rounded-xl hover:bg-blue-100/60 transition">
+
                 <input type="radio" name="jenis_pengajuan" value="PENAMBAHAN_WILAYAH" onchange="handleOpsiPengajuan()"
+
                   class="mt-0.5 w-4 h-4 text-blue-600 border-slate-300 focus:ring-blue-500">
+
                 <div>
+
                   <span class="text-sm font-bold text-blue-900 block">Penambahan Wilayah Survey</span>
+
                   <span class="text-[11px] text-blue-700">Area masih masuk coverage cabang ini.</span>
+
                 </div>
+
               </label>
+
+
 
               <label class="flex items-start gap-3 cursor-pointer select-none bg-amber-50/70 border border-amber-200 p-3.5 rounded-xl hover:bg-amber-100/60 transition">
+
                 <input type="radio" name="jenis_pengajuan" value="LONCAT_CABANG" onchange="handleOpsiPengajuan()"
+
                   class="mt-0.5 w-4 h-4 text-amber-600 border-slate-300 focus:ring-amber-500">
+
                 <div>
+
                   <span class="text-sm font-bold text-amber-900 block">Loncat Cabang</span>
+
                   <span class="text-[11px] text-amber-700">Area masuk coverage cabang lain.</span>
+
                 </div>
+
               </label>
+
             </div>
+
           </div>
+
+
 
           <!-- Box Dinamis Nama Cabang -->
+
           <div id="boxCabangLain" class="hidden bg-amber-50/70 border border-amber-300 rounded-xl p-4 transition-all">
+
             <label class="block text-xs font-bold text-amber-900 mb-1.5">Nama Cabang Tujuan / Pemilik *</label>
+
             <input type="text" id="cabang_pemilik_seharusnya" placeholder="Masukkan nama cabang yang meng-cover area ini"
+
               class="w-full px-3.5 py-2.5 text-sm bg-white border border-amber-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 uppercase">
+
             <p class="text-[11px] text-amber-800 mt-1.5">Nama cabang ini akan otomatis tercatat sebagai tujuan loncat cabang.</p>
+
           </div>
+
+
 
           <div class="pt-3">
+
             <button type="submit" id="btnSubmit"
+
               class="w-full bg-blue-700 hover:bg-blue-800 text-white font-bold py-3 px-5 rounded-xl shadow transition flex justify-center items-center gap-2">
+
               <span>Simpan Data ke Spreadsheet</span>
+
             </button>
+
           </div>
+
         </form>
 
+
+
         <div id="submitSuccessBanner" class="hidden mt-5 bg-emerald-50 border border-emerald-200 text-emerald-900 px-4 py-3 rounded-xl text-xs">
+
           <strong>Berhasil!</strong> Data pengajuan mapping area telah terverifikasi dan tersimpan ke Spreadsheet.
+
         </div>
+
       </div>
+
     </section>
 
+
+
     <!-- ===================================================================== -->
+
     <!-- PAGE 2: REPORT & GRAFIK VISUALISASI (TERKUNCI SERVER-SIDE)            -->
+
     <!-- ===================================================================== -->
+
     <section id="page-report" class="hidden max-w-7xl mx-auto px-4 mt-6 space-y-6">
+
       
+
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+
         <div>
+
           <div class="flex items-center gap-2">
+
             <h2 class="text-lg font-bold text-slate-800">Dashboard Report & Grafik Mapping Area</h2>
+
             <span class="text-[11px] bg-amber-100 text-amber-900 font-semibold px-2.5 py-0.5 rounded-full">Mode Admin Terverifikasi</span>
+
           </div>
+
           <p class="text-xs text-slate-500 mt-0.5">Rekapitulasi seluruh ID Cabang langsung dari Google Spreadsheet.</p>
+
         </div>
+
+
 
         <div class="flex flex-wrap items-center gap-2">
+
           <button onclick="refreshReportData()" class="text-xs bg-blue-700 hover:bg-blue-800 text-white font-semibold px-3 py-2 rounded-lg transition">
+
             Refresh Data
+
           </button>
+
           <button onclick="copySummaryText()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-3 py-2 rounded-lg transition">
+
             Copy Teks Report (WA)
+
           </button>
+
           <button onclick="exportExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-2 rounded-lg shadow-sm transition">
+
             Download Excel
+
           </button>
+
         </div>
+
       </div>
+
+
 
       <!-- KPI Cards -->
+
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+
         <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+
           <span class="text-xs font-semibold text-slate-500 uppercase">Total Seluruh Pengajuan</span>
+
           <div class="text-2xl font-extrabold text-slate-900 mt-1" id="kpiTotal">0</div>
+
           <span class="text-[11px] text-slate-400">Total order terdata di sistem</span>
+
         </div>
+
         <div class="bg-white rounded-xl border border-blue-200 p-4 shadow-sm">
+
           <span class="text-xs font-semibold text-blue-700 uppercase">Penambahan Wilayah Survey</span>
+
           <div class="text-2xl font-extrabold text-blue-900 mt-1" id="kpiInternal">0</div>
+
           <span class="text-[11px] text-blue-600">Area coverage cabang sendiri</span>
+
         </div>
+
         <div class="bg-white rounded-xl border border-amber-200 p-4 shadow-sm">
+
           <span class="text-xs font-semibold text-amber-700 uppercase">Loncat Cabang</span>
+
           <div class="text-2xl font-extrabold text-amber-800 mt-1" id="kpiCross">0</div>
+
           <span class="text-[11px] text-amber-600">Dialihkan ke cabang tujuan</span>
+
         </div>
+
       </div>
 
+
+
       <!-- =================================================================== -->
-      <!-- PANEL BARU: PEMBANDING MASTER WILSUR & DETEKSI SUBZIP BARU          -->
+
+      <!-- PANEL PEMBANDING MASTER WILSUR & DETEKSI SUBZIP BARU                -->
+
       <!-- =================================================================== -->
+
       <div class="bg-white rounded-2xl shadow-sm border border-indigo-200 p-5 space-y-4">
+
         <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-slate-100 pb-4">
+
           <div>
+
             <div class="flex flex-wrap items-center gap-2">
+
               <h3 class="text-base font-bold text-slate-900">Pembanding Master Wilsur & Deteksi Subzip Baru</h3>
+
               <span id="masterStatusBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+
                 Master Wilsur: Mengecek...
+
               </span>
+
             </div>
+
             <p class="text-xs text-slate-500 mt-1">
-              Upload <strong>File Master Awal</strong> 1x ke Spreadsheet, lalu ke depannya cukup upload <strong>File Wilsur Update</strong> untuk mendeteksi subzip baru pada Zipcode Seharusnya sekaligus memperbarui Master di Spreadsheet.
+
+              Upload <strong>File Master Awal</strong> 1x ke Spreadsheet, lalu ke depannya cukup upload <strong>File Wilsur Update</strong> untuk mendeteksi subzip baru pada Zipcode Seharusnya sekaligus memperbarui Master di Spreadsheet &amp; <strong>auto-ceklis otomatis</strong>.
+
             </p>
+
           </div>
+
+
 
           <div class="flex flex-wrap items-center gap-2">
+
             <!-- Input File Hidden -->
+
             <input type="file" id="inputMasterAwal" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleUploadMasterAwal(event)">
+
             <input type="file" id="inputWilsurUpdate" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleCompareWilsurUpdate(event)">
 
+
+
             <button type="button" id="btnUploadMaster" onclick="document.getElementById('inputMasterAwal').click()"
+
               class="text-xs bg-slate-800 hover:bg-slate-900 text-white font-semibold px-3.5 py-2 rounded-lg transition flex items-center gap-1.5">
+
               <span>1. Upload Master Awal (File 1)</span>
+
             </button>
+
+
 
             <button type="button" id="btnCompareUpdate" onclick="document.getElementById('inputWilsurUpdate').click()"
+
               class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3.5 py-2 rounded-lg shadow-sm transition flex items-center gap-1.5">
+
               <span>2. Upload File Update & Bandingkan (File 2)</span>
+
             </button>
+
           </div>
+
         </div>
+
+
 
         <!-- Progress Bar Upload / Pembandingan -->
+
         <div id="wilsurProgressBox" class="hidden bg-indigo-50 border border-indigo-200 rounded-xl p-3.5 space-y-2">
+
           <div class="flex justify-between items-center text-xs font-semibold text-indigo-900">
+
             <span id="wilsurProgressText">Memproses file...</span>
+
             <span id="wilsurProgressPercent">0%</span>
+
           </div>
+
           <div class="w-full bg-indigo-200/70 rounded-full h-2 overflow-hidden">
+
             <div id="wilsurProgressBar" class="bg-indigo-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+
           </div>
+
         </div>
+
+
 
         <!-- Hasil Perbandingan Zipcode Seharusnya -->
+
         <div id="comparisonResultArea" class="hidden space-y-4">
+
           <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+
             <div class="text-xs text-slate-700 space-y-0.5" id="comparisonSummaryText"></div>
+
             <div class="flex flex-wrap items-center gap-2">
+
               <select id="filterCompareMode" onchange="renderComparisonCards()" class="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white">
+
                 <option value="CHANGED_ONLY">Tampilkan Zipcode Berubah Saja</option>
+
                 <option value="ALL_TARGET">Semua Zipcode Pengajuan</option>
+
               </select>
+
               <button type="button" onclick="exportComparisonExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-lg transition">
+
                 Export Hasil Pembanding
+
               </button>
+
             </div>
+
           </div>
+
+
 
           <div id="comparisonCardsContainer" class="grid grid-cols-1 gap-4"></div>
+
         </div>
+
       </div>
+
+
 
       <!-- Bagian Grafik Visualisasi -->
+
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
         <div class="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+
           <div class="flex justify-between items-center mb-3">
+
             <div>
+
               <h3 class="text-sm font-bold text-slate-800">Grafik Jumlah Pengajuan per ID Cabang</h3>
+
               <p class="text-[11px] text-slate-500">Perbandingan penambahan wilayah survey vs loncat cabang</p>
+
             </div>
+
           </div>
+
           <div class="relative h-64 w-full">
+
             <canvas id="barChartCabang"></canvas>
+
           </div>
+
         </div>
+
+
 
         <div class="lg:col-span-4 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between">
+
           <div>
+
             <h3 class="text-sm font-bold text-slate-800">Proporsi Status Pengajuan</h3>
+
             <p class="text-[11px] text-slate-500">Persentase penambahan wilayah vs loncat cabang</p>
+
           </div>
+
           <div class="relative h-52 w-full flex items-center justify-center my-2">
+
             <canvas id="doughnutChartStatus"></canvas>
+
           </div>
+
           <div class="text-center text-[11px] text-slate-500">Data otomatis mengikuti filter di bawah</div>
+
         </div>
+
       </div>
+
+
 
       <!-- Filter Pencarian Report -->
+
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+
         <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-4 mb-4">
+
           <div>
+
             <h3 class="text-base font-bold text-slate-800">Rincian Report per ID Cabang</h3>
+
             <p class="text-xs text-slate-500">Menampilkan detail Zipcode, No. Dusun / No. RW seharusnya, serta keterangan cabang tujuan.</p>
+
           </div>
+
           <div class="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+
             <input type="text" id="filterSearch" onkeyup="renderDashboard()" placeholder="Cari ID Cabang, Zipcode, Dusun/RW..."
+
               class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-500">
+
             <select id="filterStatus" onchange="renderDashboard()"
+
               class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-500 bg-white">
+
               <option value="ALL">Semua Kategori & Status</option>
+
               <option value="INTERNAL">Penambahan Wilayah Survey</option>
+
               <option value="CROSS">Loncat Cabang</option>
+
               <option value="ADDED_YES">Sudah Ditambahkan (Centang)</option>
+
               <option value="ADDED_NO">Belum Ditambahkan</option>
+
             </select>
+
           </div>
+
         </div>
+
+
 
         <div id="reportContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
           <div class="col-span-full text-center py-8 text-sm text-slate-400">Memuat data report...</div>
+
         </div>
+
       </div>
+
+
 
       <!-- Tabel Log Detail Data Mentah -->
+
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+
         <h3 class="text-sm font-bold text-slate-800 mb-3">Log Detail Seluruh Inputan (<span id="totalCount">0</span> Data)</h3>
+
         <div class="overflow-x-auto">
+
           <table class="w-full text-left border-collapse text-xs">
+
             <thead>
+
               <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+
                 <th class="p-3 font-semibold">Waktu Input</th>
+
                 <th class="p-3 font-semibold">ID Cabang</th>
+
                 <th class="p-3 font-semibold">Order & Calon Anggota</th>
+
                 <th class="p-3 font-semibold">Zipcode (Awal &rarr; Seharusnya)</th>
+
                 <th class="p-3 font-semibold">Subzip Awal &rarr; No. Dusun / RW Seharusnya</th>
+
                 <th class="p-3 font-semibold">Kategori & Cabang Tujuan</th>
+
                 <th class="p-3 font-semibold text-center">Sudah Ditambahkan</th>
+
               </tr>
+
             </thead>
+
             <tbody id="rawTableBody" class="divide-y divide-slate-100">
+
             </tbody>
+
           </table>
+
         </div>
+
       </div>
 
+
+
     </section>
+
   </div>
+
+
 
   <div class="watermark">powered by Asy-Syam Sakti</div>
 
+
+
   <script>
+
     // =========================================================================
+
     // KONFIGURASI URL GOOGLE APPS SCRIPT
+
     // =========================================================================
+
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxmA4gmoO3D_lV0ZJ_dR5j5FbC8JJd8AQJtvkHvW1JiMV3nzHJ-iYF1KzYHBPUHyl1xow/exec";
+
     const SESSION_ADMIN_PIN_KEY = "ksp_admin_pin";
 
+
+
     let allRecords = [];
+
     let barChartInstance = null;
+
     let doughnutChartInstance = null;
+
     let lastComparisonResults = [];
 
+
+
     // Helper kirim request POST ke Google Apps Script
+
     async function callGasApi(payloadObj) {
+
       const response = await fetch(SCRIPT_URL, {
+
         method: "POST",
+
         headers: { "Content-Type": "text/plain;charset=utf-8" },
+
         body: JSON.stringify(payloadObj)
+
       });
+
       return await response.json();
+
     }
 
+
+
     // =========================================================================
+
     // 1. AUTENTIKASI ADMIN REPORT (SERVER-SIDE)
+
     // =========================================================================
+
     function isReportUnlocked() {
+
       return Boolean(sessionStorage.getItem(SESSION_ADMIN_PIN_KEY));
+
     }
+
+
 
     function openReportAuth() {
+
       if (isReportUnlocked()) {
+
         switchPage("report");
+
         refreshReportData();
+
         return;
+
       }
+
       document.getElementById("passwordErrorMsg").classList.add("hidden");
+
       document.getElementById("reportPasswordInput").value = "";
+
       document.getElementById("passwordModal").classList.remove("hidden");
+
       setTimeout(() => document.getElementById("reportPasswordInput").focus(), 100);
+
     }
+
+
 
     function closePasswordModal() {
+
       document.getElementById("passwordModal").classList.add("hidden");
+
     }
+
+
 
     async function verifyReportPassword(e) {
+
       e.preventDefault();
+
       const adminPin = document.getElementById("reportPasswordInput").value.trim();
+
       const btn = document.getElementById("btnVerifyReport");
+
       const errEl = document.getElementById("passwordErrorMsg");
 
+
+
       errEl.classList.add("hidden");
+
       btn.disabled = true;
+
       btn.textContent = "Memeriksa...";
 
+
+
       try {
+
         const res = await callGasApi({ action: "get_report", pin: adminPin });
+
         if (res.status === "success") {
+
           sessionStorage.setItem(SESSION_ADMIN_PIN_KEY, adminPin);
+
           allRecords = res.records || [];
+
           updateMasterBadge(res.master_count || 0);
+
           document.getElementById("passwordModal").classList.add("hidden");
+
           switchPage("report");
+
           renderDashboard();
+
         } else {
+
           errEl.textContent = res.message || "Password Admin salah.";
+
           errEl.classList.remove("hidden");
+
           document.getElementById("reportPasswordInput").value = "";
+
           document.getElementById("reportPasswordInput").focus();
+
         }
+
       } catch (err) {
+
         errEl.textContent = "Terjadi gangguan koneksi ke server.";
+
         errEl.classList.remove("hidden");
+
       } finally {
+
         btn.disabled = false;
+
         btn.textContent = "Buka Report";
+
       }
+
     }
+
+
 
     function updateMasterBadge(count) {
+
       const badge = document.getElementById("masterStatusBadge");
+
       if (!badge) return;
+
       if (count > 0) {
+
         badge.textContent = `Master Wilsur: ${count.toLocaleString("id-ID")} baris tersimpan`;
+
         badge.className = "text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800";
+
       } else {
+
         badge.textContent = "Master Wilsur: Belum di-upload";
+
         badge.className = "text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800";
+
       }
+
     }
+
+
 
     async function refreshReportData() {
+
       const adminPin = sessionStorage.getItem(SESSION_ADMIN_PIN_KEY);
+
       if (!adminPin) return openReportAuth();
+
+
 
       const statusEl = document.getElementById("syncStatus");
+
       statusEl.textContent = "Memuat Data...";
+
       try {
+
         const res = await callGasApi({ action: "get_report", pin: adminPin });
+
         if (res.status === "success") {
+
           allRecords = res.records || [];
+
           updateMasterBadge(res.master_count || 0);
+
           renderDashboard();
+
           if (lastComparisonResults.length > 0) renderComparisonCards();
+
           statusEl.textContent = "Data Terkini";
+
         }
+
       } catch (err) {
+
         statusEl.textContent = "Gagal Refresh";
+
       }
+
     }
+
+
 
     function lockAndBackToInput() {
+
       sessionStorage.removeItem(SESSION_ADMIN_PIN_KEY);
+
       allRecords = [];
+
       lastComparisonResults = [];
+
       document.getElementById("comparisonResultArea").classList.add("hidden");
+
       document.getElementById("syncStatus").textContent = "Siap Input";
+
       switchPage("input");
+
     }
+
+
 
     function switchPage(pageName) {
+
       const pageInput = document.getElementById("page-input");
+
       const pageReport = document.getElementById("page-report");
+
       const btnAdminReport = document.getElementById("btnAdminReport");
+
       const btnBackToInput = document.getElementById("btnBackToInput");
 
+
+
       if (pageName === "report") {
+
         if (!isReportUnlocked()) return openReportAuth();
+
         pageInput.classList.add("hidden");
+
         pageReport.classList.remove("hidden");
+
         btnAdminReport.classList.add("hidden");
+
         btnBackToInput.classList.remove("hidden");
+
       } else {
+
         pageReport.classList.add("hidden");
+
         pageInput.classList.remove("hidden");
+
         btnBackToInput.classList.add("hidden");
+
         btnAdminReport.classList.remove("hidden");
+
       }
+
       window.scrollTo({ top: 0, behavior: "smooth" });
+
     }
 
+
+
     // =========================================================================
+
     // 2. LOGIKA FORM INPUT & SUBMIT KE GOOGLE APPS SCRIPT
+
     // =========================================================================
+
     function checkShowOpsiPengajuan() {
+
       const zipVal = document.getElementById("zipcode_seharusnya").value.trim();
+
       const subzipVal = document.getElementById("subzip_seharusnya").value.trim();
+
       const boxOpsi = document.getElementById("boxOpsiPengajuan");
+
       const radios = document.querySelectorAll('input[name="jenis_pengajuan"]');
 
+
+
       if (zipVal.length > 0 && subzipVal.length > 0) {
+
         boxOpsi.classList.remove("hidden");
+
         radios.forEach(r => r.setAttribute("required", "true"));
+
       } else {
+
         boxOpsi.classList.add("hidden");
+
         radios.forEach(r => {
+
           r.removeAttribute("required");
+
           r.checked = false;
+
         });
+
         handleOpsiPengajuan();
+
       }
+
     }
+
+
 
     function handleOpsiPengajuan() {
+
       const selected = document.querySelector('input[name="jenis_pengajuan"]:checked');
+
       const boxCabang = document.getElementById("boxCabangLain");
+
       const inputPemilik = document.getElementById("cabang_pemilik_seharusnya");
 
+
+
       if (selected && selected.value === "LONCAT_CABANG") {
+
         boxCabang.classList.remove("hidden");
+
         inputPemilik.setAttribute("required", "true");
+
       } else {
+
         boxCabang.classList.add("hidden");
+
         inputPemilik.removeAttribute("required");
+
         inputPemilik.value = "";
+
       }
+
     }
+
+
 
     document.getElementById("subzipForm").addEventListener("submit", async function(e) {
+
       e.preventDefault();
 
+
+
       const selectedOpsi = document.querySelector('input[name="jenis_pengajuan"]:checked');
+
       if (!selectedOpsi) {
+
         alert("Silakan pilih opsi Penambahan Wilayah Survey atau Loncat Cabang terlebih dahulu.");
+
         return;
+
       }
+
+
 
       const btn = document.getElementById("btnSubmit");
+
       btn.disabled = true;
+
       btn.innerHTML = "<span>Mengirim ke Server Google...</span>";
 
+
+
       const isLoncat = selectedOpsi.value === "LONCAT_CABANG";
+
       const formData = {
+
         id_cabang: document.getElementById("id_cabang").value.trim().toUpperCase(),
+
         nomor_order: document.getElementById("nomor_order").value.trim().toUpperCase(),
+
         nama_calon_anggota: document.getElementById("nama_calon_anggota").value.trim().toUpperCase(),
+
         zipcode: document.getElementById("zipcode").value.trim(),
+
         zipcode_seharusnya: document.getElementById("zipcode_seharusnya").value.trim(),
+
         subzip: document.getElementById("subzip").value.trim(),
+
         subzip_seharusnya: document.getElementById("subzip_seharusnya").value.trim().toUpperCase(),
+
         loncat_cabang: isLoncat,
+
         cabang_pemilik_seharusnya: isLoncat
+
           ? document.getElementById("cabang_pemilik_seharusnya").value.trim().toUpperCase()
+
           : "-"
+
       };
 
+
+
       try {
+
         const res = await callGasApi({
+
           action: "submit",
+
           data: formData
+
         });
 
+
+
         if (res.status === "success") {
+
           document.getElementById("subzipForm").reset();
+
           checkShowOpsiPengajuan();
+
           const banner = document.getElementById("submitSuccessBanner");
+
           banner.classList.remove("hidden");
+
           setTimeout(() => banner.classList.add("hidden"), 6000);
+
         } else {
+
           alert("Gagal menyimpan: " + (res.message || "Terjadi kesalahan pada server."));
+
         }
+
       } catch (error) {
+
         alert("Gagal terhubung ke Google Spreadsheet. Silakan coba lagi.");
+
       } finally {
+
         btn.disabled = false;
+
         btn.innerHTML = "<span>Simpan Data ke Spreadsheet</span>";
+
       }
+
     });
 
+
+
     // =========================================================================
+
     // 3. TOGGLE CHECKBOX STATUS PERMANEN DI SPREADSHEET
+
     // =========================================================================
+
     async function toggleAddedCheckbox(checkboxEl, rowIndex, nomorOrder) {
+
       const adminPin = sessionStorage.getItem(SESSION_ADMIN_PIN_KEY);
+
       if (!adminPin) {
+
         checkboxEl.checked = !checkboxEl.checked;
+
         return openReportAuth();
+
       }
+
+
 
       const isChecked = checkboxEl.checked;
+
       const labelSpan = document.getElementById(`chk-label-${rowIndex}`);
+
       checkboxEl.disabled = true;
+
       if (labelSpan) {
+
         labelSpan.textContent = "Menyimpan...";
+
         labelSpan.className = "text-[11px] font-semibold text-amber-600";
+
       }
 
+
+
       try {
+
         const res = await callGasApi({
+
           action: "toggle_status",
+
           pin: adminPin,
+
           row_index: rowIndex,
+
           nomor_order: nomorOrder,
+
           checked: isChecked
+
         });
+
+
 
         if (res.status === "success") {
+
           const rec = allRecords.find(r => r.row_index === rowIndex || r.nomor_order === nomorOrder);
+
           if (rec) rec.sudah_ditambahkan = isChecked;
 
+
+
           if (labelSpan) {
+
             labelSpan.textContent = isChecked ? "Sudah" : "Belum";
+
             labelSpan.className = isChecked
+
               ? "text-[11px] font-bold text-emerald-700"
+
               : "text-[11px] font-medium text-slate-500";
+
           }
+
           if (lastComparisonResults.length > 0) renderComparisonCards();
+
         } else {
+
           checkboxEl.checked = !isChecked;
+
           alert("Gagal update status: " + (res.message || "Error server"));
+
         }
+
       } catch (err) {
+
         checkboxEl.checked = !isChecked;
+
         alert("Koneksi ke Spreadsheet terganggu saat menyimpan status checkbox.");
+
       } finally {
+
         checkboxEl.disabled = false;
+
       }
+
     }
 
+
+
     // =========================================================================
-    // 4. MASTER WILSUR UPLOAD & PEMBANDING FILE UPDATE
+
+    // 4. MASTER WILSUR UPLOAD & PEMBANDING FILE UPDATE (DENGAN AUTO-CEKLIS)
+
     // =========================================================================
+
     function setWilsurProgress(visible, text = "", percent = 0) {
+
       const box = document.getElementById("wilsurProgressBox");
+
       if (!visible) {
+
         box.classList.add("hidden");
+
         return;
+
       }
+
       box.classList.remove("hidden");
+
       document.getElementById("wilsurProgressText").textContent = text;
+
       document.getElementById("wilsurProgressPercent").textContent = `${Math.round(percent)}%`;
+
       document.getElementById("wilsurProgressBar").style.width = `${Math.min(100, Math.max(0, percent))}%`;
+
     }
+
+
 
     function parseWilsurExcelFile(file) {
+
       return new Promise((resolve, reject) => {
+
         const reader = new FileReader();
+
         reader.onload = function(evt) {
+
           try {
+
             const data = new Uint8Array(evt.target.result);
+
             const workbook = XLSX.read(data, { type: "array" });
+
             const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+
             const rawJson = XLSX.utils.sheet_to_json(firstSheet, { defval: "", raw: false });
 
+
+
             if (!rawJson.length) {
+
               return reject(new Error("File Excel kosong atau tidak terbaca."));
+
             }
+
+
 
             // Normalisasi nama kolom header (case-insensitive)
+
             const normalized = rawJson.map(row => {
+
               const clean = {};
+
               Object.keys(row).forEach(k => {
+
                 clean[k.trim().toUpperCase()] = String(row[k] ?? "").trim();
+
               });
 
+
+
               const zip = (clean["ZIP"] || "").padStart(5, "0");
+
               const subzip = (clean["SUBZIP"] || "").padStart(4, "0");
 
+
+
               return [
+
                 zip,
+
                 subzip,
+
                 clean["DESKRIPSI SUBZIP"] || "",
+
                 clean["KODE CABANG"] || "",
+
                 clean["NAMA CABANG"] || "",
+
                 clean["KECAMATAN"] || "",
+
                 clean["KELURAHAN"] || "",
+
                 clean["STATUS"] || "AC",
+
                 clean["ID SURVEYOR"] || "",
+
                 clean["NAMA SURVEYOR"] || "",
+
                 clean["STATUS SURVEYOR"] || "",
+
                 clean["CLUSTER"] || ""
+
               ];
+
             }).filter(arr => arr[0] && arr[1] && arr[0] !== "00000");
 
+
+
             resolve(normalized);
+
           } catch (err) {
+
             reject(err);
+
           }
+
         };
+
         reader.onerror = () => reject(new Error("Gagal membaca file dari perangkat."));
+
         reader.readAsArrayBuffer(file);
+
       });
+
     }
+
+
 
     // STEP A: Upload File 1 (Master Awal) ke Spreadsheet dalam batch
+
     async function handleUploadMasterAwal(event) {
+
       const file = event.target.files[0];
+
       event.target.value = "";
+
       if (!file) return;
 
+
+
       const adminPin = sessionStorage.getItem(SESSION_ADMIN_PIN_KEY);
+
       if (!adminPin) return openReportAuth();
+
+
 
       if (!confirm(`Upload "${file.name}" sebagai Master Wilsur Awal ke Google Spreadsheet?\n\nData lama di sheet MASTER_WILSUR (jika ada) akan diganti dengan file ini.`)) {
+
         return;
+
       }
 
+
+
       const btnMaster = document.getElementById("btnUploadMaster");
+
       const btnCompare = document.getElementById("btnCompareUpdate");
+
       btnMaster.disabled = true;
+
       btnCompare.disabled = true;
 
+
+
       try {
+
         setWilsurProgress(true, "Membaca file Excel Master Awal...", 5);
+
         const rows = await parseWilsurExcelFile(file);
 
+
+
         const CHUNK_SIZE = 15000;
+
         const totalChunks = Math.ceil(rows.length / CHUNK_SIZE);
 
+
+
         for (let i = 0; i < totalChunks; i++) {
+
           const chunk = rows.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+
           const pct = 10 + ((i / totalChunks) * 85);
+
           setWilsurProgress(true, `Mengirim kloter ${i + 1} dari ${totalChunks} (${chunk.length.toLocaleString("id-ID")} baris) ke Spreadsheet...`, pct);
 
+
+
           const res = await callGasApi({
+
             action: "upload_master_chunk",
+
             pin: adminPin,
+
             mode: i === 0 ? "replace" : "append",
+
             rows: chunk
+
           });
+
+
 
           if (res.status !== "success") {
+
             throw new Error(res.message || "Gagal menyimpan kloter master.");
+
           }
+
           updateMasterBadge(res.master_count || 0);
+
         }
+
+
 
         setWilsurProgress(true, `Selesai! ${rows.length.toLocaleString("id-ID")} baris Master Wilsur berhasil disimpan ke Spreadsheet.`, 100);
+
         setTimeout(() => setWilsurProgress(false), 4000);
+
       } catch (err) {
+
         alert("Gagal upload Master Awal: " + err.message);
+
         setWilsurProgress(false);
+
       } finally {
+
         btnMaster.disabled = false;
+
         btnCompare.disabled = false;
+
       }
+
     }
 
-    // STEP B: Upload File 2 (Update) -> Bandingkan dengan Master di Spreadsheet -> Auto Append Subzip Baru
+
+
+    // STEP B: Upload File 2 (Update) -> Bandingkan dengan Master -> Auto Append -> Auto Checklist
+
     async function handleCompareWilsurUpdate(event) {
+
       const file = event.target.files[0];
+
       event.target.value = "";
+
       if (!file) return;
 
+
+
       const adminPin = sessionStorage.getItem(SESSION_ADMIN_PIN_KEY);
+
       if (!adminPin) return openReportAuth();
 
+
+
       const btnMaster = document.getElementById("btnUploadMaster");
+
       const btnCompare = document.getElementById("btnCompareUpdate");
+
       btnMaster.disabled = true;
+
       btnCompare.disabled = true;
 
+
+
       try {
-        setWilsurProgress(true, "1/4 Membaca file Wilsur Update...", 15);
+
+        setWilsurProgress(true, "1/5 Membaca file Wilsur Update...", 12);
+
         const updatedRows = await parseWilsurExcelFile(file);
 
-        setWilsurProgress(true, "2/4 Mengambil data Master Wilsur dari Google Spreadsheet...", 40);
+
+
+        setWilsurProgress(true, "2/5 Mengambil data Master Wilsur dari Google Spreadsheet...", 30);
+
         const masterRes = await callGasApi({
+
           action: "get_master_wilsur",
+
           pin: adminPin
+
         });
+
+
 
         if (masterRes.status !== "success") {
+
           throw new Error(masterRes.message || "Gagal mengambil data Master dari Spreadsheet.");
+
         }
+
+
 
         const masterRows = masterRes.rows || [];
+
         if (masterRows.length === 0) {
+
           setWilsurProgress(false);
+
           alert("Sheet MASTER_WILSUR di Spreadsheet masih kosong.\nSilakan klik '1. Upload Master Awal (File 1)' terlebih dahulu.");
+
           return;
+
         }
 
-        setWilsurProgress(true, "3/4 Membandingkan Zipcode Seharusnya & mendeteksi subzip baru...", 70);
+
+
+        setWilsurProgress(true, "3/5 Membandingkan Zipcode Seharusnya & mendeteksi subzip baru...", 55);
+
+
 
         // Index Master: key unik = ZIP|SUBZIP|KODE_CABANG
+
         const masterKeySet = new Set();
-        const masterByZip = {}; // zip -> array of { subzip, desc, kodeCab, namaCab, kelurahan }
+
+        const masterByZip = {};
+
+
 
         masterRows.forEach(r => {
+
           const [zip, subzip, desc, kodeCab, namaCab, kelurahan] = r;
+
           const uniqueKey = `${zip}|${subzip}|${kodeCab}`;
+
           masterKeySet.add(uniqueKey);
+
           if (!masterByZip[zip]) masterByZip[zip] = [];
+
           masterByZip[zip].push({ subzip, desc, kodeCab, namaCab, kelurahan });
+
         });
+
+
 
         // Index Updated File & deteksi semua baris baru yang belum ada di Master
+
         const updateByZip = {};
+
         const brandNewMasterRows = [];
+
         const seenUpdateKeys = new Set();
 
+
+
         updatedRows.forEach(r => {
+
           const [zip, subzip, desc, kodeCab, namaCab, kec, kelurahan] = r;
+
           const uniqueKey = `${zip}|${subzip}|${kodeCab}`;
+
           if (seenUpdateKeys.has(uniqueKey)) return;
+
           seenUpdateKeys.add(uniqueKey);
 
+
+
           if (!updateByZip[zip]) updateByZip[zip] = [];
+
           updateByZip[zip].push({ subzip, desc, kodeCab, namaCab, kelurahan });
 
+
+
           if (!masterKeySet.has(uniqueKey)) {
+
             brandNewMasterRows.push(r);
+
           }
+
         });
+
+
 
         // Kumpulkan daftar Zipcode Seharusnya dari seluruh data pengajuan cabang
-        const targetZipMap = {}; // zip -> { zip, fallbackFromInvalid, orders: [] }
+
+        const targetZipMap = {};
+
+
 
         allRecords.forEach(rec => {
+
           const rawTarget = String(rec.zipcode_seharusnya || "").trim();
+
           const rawInitial = String(rec.zipcode || "").trim();
+
           const isValid5Digit = /^\d{5}$/.test(rawTarget);
+
           const effectiveZip = isValid5Digit ? rawTarget : (/^\d{5}$/.test(rawInitial) ? rawInitial : rawTarget);
 
+
+
           if (!effectiveZip) return;
+
           if (!targetZipMap[effectiveZip]) {
+
             targetZipMap[effectiveZip] = {
+
               zip: effectiveZip,
+
               hasInvalidInputNote: !isValid5Digit,
+
               orders: []
+
             };
+
           }
+
           if (!isValid5Digit) targetZipMap[effectiveZip].hasInvalidInputNote = true;
+
           targetZipMap[effectiveZip].orders.push(rec);
+
         });
+
+
 
         // Bangun hasil perbandingan per target ZIP
+
         const results = Object.values(targetZipMap).map(entry => {
+
           const zip = entry.zip;
+
           const baseList = masterByZip[zip] || [];
+
           const updList = updateByZip[zip] || [];
 
+
+
           const baseKeysForZip = new Set(baseList.map(x => `${x.subzip}|${x.kodeCab}`));
+
           const addedSubzips = updList.filter(x => !baseKeysForZip.has(`${x.subzip}|${x.kodeCab}`));
 
-          // Hitung variasi kepala subzip (2 digit awal, misal 01, 02, 03)
+
+
           const baseHeads = new Set(baseList.map(x => x.subzip.slice(0, 2)));
+
           const updHeads = new Set(updList.map(x => x.subzip.slice(0, 2)));
 
+
+
           return {
+
             zip,
+
             hasInvalidInputNote: entry.hasInvalidInputNote,
+
             orders: entry.orders,
+
             baseCount: baseList.length,
+
             updateCount: updList.length,
+
             diffCount: updList.length - baseList.length,
+
             baseHeadCount: baseHeads.size,
+
             updateHeadCount: updHeads.size,
+
             addedSubzips
+
           };
+
         });
 
-        // Urutkan: yang ada penambahan subzip di paling atas
+
+
         results.sort((a, b) => b.addedSubzips.length - a.addedSubzips.length);
+
         lastComparisonResults = results;
 
-        // 4/4 Otomatis simpan baris subzip baru ke MASTER_WILSUR di Google Spreadsheet
+
+
+        // 4/5 Otomatis simpan baris subzip baru ke MASTER_WILSUR di Google Spreadsheet
+
         if (brandNewMasterRows.length > 0) {
-          setWilsurProgress(true, `4/4 Menyimpan ${brandNewMasterRows.length} baris subzip baru ke MASTER_WILSUR di Spreadsheet...`, 88);
+
+          setWilsurProgress(true, `4/5 Menyimpan ${brandNewMasterRows.length} baris subzip baru ke MASTER_WILSUR...`, 72);
+
           const CHUNK_SIZE = 10000;
+
           for (let i = 0; i < brandNewMasterRows.length; i += CHUNK_SIZE) {
+
             const chunk = brandNewMasterRows.slice(i, i + CHUNK_SIZE);
+
             const appRes = await callGasApi({
+
               action: "append_new_wilsur",
+
               pin: adminPin,
+
               rows: chunk
+
             });
+
             if (appRes.status === "success") {
+
               updateMasterBadge(appRes.master_count || 0);
+
             }
+
           }
+
         }
+
+
+
+        // 5/5 AUTO-CHECKLIST OTOMATIS: Centang & simpan ke Spreadsheet jika Zipcode memiliki penambahan subzip baru
+
+        const ordersToAutoCheck = [];
+
+        const seenRowIndexes = new Set();
+
+
+
+        results.forEach(item => {
+
+          if (item.addedSubzips.length > 0) {
+
+            item.orders.forEach(o => {
+
+              if (!o.sudah_ditambahkan && !seenRowIndexes.has(o.row_index)) {
+
+                seenRowIndexes.add(o.row_index);
+
+                ordersToAutoCheck.push(o);
+
+              }
+
+            });
+
+          }
+
+        });
+
+
+
+        let autoCheckedCount = 0;
+
+        if (ordersToAutoCheck.length > 0) {
+
+          for (let i = 0; i < ordersToAutoCheck.length; i++) {
+
+            const ord = ordersToAutoCheck[i];
+
+            const pct = 80 + ((i / ordersToAutoCheck.length) * 18);
+
+            setWilsurProgress(true, `5/5 Auto-ceklis ${i + 1}/${ordersToAutoCheck.length}: Order ${ord.nomor_order}...`, pct);
+
+
+
+            try {
+
+              const chkRes = await callGasApi({
+
+                action: "toggle_status",
+
+                pin: adminPin,
+
+                row_index: ord.row_index,
+
+                nomor_order: ord.nomor_order,
+
+                checked: true
+
+              });
+
+
+
+              if (chkRes.status === "success") {
+
+                const targetRec = allRecords.find(r => r.row_index === ord.row_index || r.nomor_order === ord.nomor_order);
+
+                if (targetRec) targetRec.sudah_ditambahkan = true;
+
+                ord.sudah_ditambahkan = true;
+
+                autoCheckedCount++;
+
+              }
+
+            } catch (chkErr) {
+
+              console.error(`Gagal auto-ceklis order ${ord.nomor_order}:`, chkErr);
+
+            }
+
+          }
+
+        }
+
+
 
         const changedZipsCount = results.filter(r => r.addedSubzips.length > 0 || r.diffCount !== 0).length;
+
         const totalAddedInTargetZips = results.reduce((sum, r) => sum + r.addedSubzips.length, 0);
 
+
+
         document.getElementById("comparisonSummaryText").innerHTML = `
+
           <div><strong>Hasil Pembandingan (${file.name}):</strong> Ditemukan <strong>${changedZipsCount} Zipcode</strong> dengan perubahan subzip (total <strong>+${totalAddedInTargetZips} subzip baru</strong> pada Zipcode pengajuan).</div>
+
+          <div class="text-[11px] text-emerald-700 font-semibold mt-0.5">Auto-Ceklis: <strong>${autoCheckedCount} pengajuan</strong> otomatis ditandai <em>Sudah Ditambahkan</em> dan tersimpan ke Spreadsheet.</div>
+
           <div class="text-[11px] text-slate-500">Sinkronisasi Master Spreadsheet: <strong>${brandNewMasterRows.length}</strong> total baris baru otomatis ditambahkan ke <code>MASTER_WILSUR</code>.</div>
+
         `;
+
+
 
         document.getElementById("comparisonResultArea").classList.remove("hidden");
+
         renderComparisonCards();
 
-        setWilsurProgress(true, "Pembandingan & sinkronisasi Spreadsheet selesai!", 100);
-        setTimeout(() => setWilsurProgress(false), 3500);
+        renderDashboard();
+
+
+
+        setWilsurProgress(true, `Selesai! ${autoCheckedCount} data otomatis diceklis.`, 100);
+
+        setTimeout(() => setWilsurProgress(false), 4000);
+
       } catch (err) {
+
         alert("Gagal membandingkan file update: " + err.message);
+
         setWilsurProgress(false);
+
       } finally {
+
         btnMaster.disabled = false;
+
         btnCompare.disabled = false;
+
       }
+
     }
+
+
 
     function renderComparisonCards() {
+
       const mode = document.getElementById("filterCompareMode")?.value || "CHANGED_ONLY";
+
       const container = document.getElementById("comparisonCardsContainer");
 
+
+
       const listToShow = mode === "CHANGED_ONLY"
+
         ? lastComparisonResults.filter(r => r.addedSubzips.length > 0 || r.diffCount !== 0)
+
         : lastComparisonResults;
 
+
+
       if (listToShow.length === 0) {
+
         container.innerHTML = `
+
           <div class="text-center py-6 bg-slate-50 rounded-xl border border-dashed border-slate-300 text-xs text-slate-500">
+
             ${mode === "CHANGED_ONLY"
+
               ? "Tidak ditemukan penambahan subzip baru pada daftar Zipcode Seharusnya dibandingkan Master di Spreadsheet."
+
               : "Belum ada data Zipcode pengajuan untuk dibandingkan."}
+
           </div>`;
+
         return;
+
       }
 
+
+
       container.innerHTML = listToShow.map(item => {
+
         const hasAdditions = item.addedSubzips.length > 0;
+
         const orderBadges = item.orders.map(o => {
+
           const freshRec = allRecords.find(r => r.row_index === o.row_index) || o;
+
           return `
+
             <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-[11px]">
+
               <div>
+
                 <span class="font-bold text-slate-800">Cabang ${freshRec.id_cabang}</span> •
+
                 <span class="font-mono text-blue-700">${freshRec.nomor_order}</span> (${freshRec.nama_calon_anggota}) &rarr;
+
                 <span class="font-semibold text-emerald-700">Pengajuan: ${freshRec.subzip_seharusnya}</span>
+
                 ${freshRec.loncat_cabang ? `<span class="ml-1 text-amber-700 font-semibold">[Loncat ke: ${freshRec.cabang_pemilik_seharusnya}]</span>` : ""}
+
               </div>
+
               <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+
                 <input type="checkbox" ${freshRec.sudah_ditambahkan ? "checked" : ""}
+
                   onchange="toggleAddedCheckbox(this, ${freshRec.row_index}, '${freshRec.nomor_order}')"
+
                   class="w-3.5 h-3.5 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500">
+
                 <span class="font-semibold ${freshRec.sudah_ditambahkan ? "text-emerald-700" : "text-slate-500"}">
+
                   ${freshRec.sudah_ditambahkan ? "Sudah Ditambahkan" : "Belum Ditambahkan"}
+
                 </span>
+
               </label>
+
             </div>
+
           `;
+
         }).join("");
 
+
+
         const addedTable = hasAdditions ? `
+
           <div class="mt-3 overflow-x-auto border border-emerald-200 rounded-xl">
+
             <table class="w-full text-left text-xs border-collapse">
+
               <thead>
+
                 <tr class="bg-emerald-50 text-emerald-900 border-b border-emerald-200">
+
                   <th class="p-2.5 font-bold">Subzip Baru</th>
+
                   <th class="p-2.5 font-bold">Kepala</th>
+
                   <th class="p-2.5 font-bold">Deskripsi Subzip (Dusun / RW)</th>
+
                   <th class="p-2.5 font-bold">Kelurahan</th>
+
                   <th class="p-2.5 font-bold">Cabang</th>
+
                 </tr>
+
               </thead>
+
               <tbody class="divide-y divide-emerald-100 bg-white">
+
                 ${item.addedSubzips.map(s => `
+
                   <tr class="hover:bg-emerald-50/40">
+
                     <td class="p-2.5 font-mono font-bold text-emerald-700">${s.subzip}</td>
+
                     <td class="p-2.5 font-mono text-slate-600">${s.subzip.slice(0, 2)}xx</td>
+
                     <td class="p-2.5 font-medium text-slate-800">${s.desc}</td>
+
                     <td class="p-2.5 text-slate-600">${s.kelurahan}</td>
+
                     <td class="p-2.5 font-semibold text-slate-700">${s.kodeCab} - ${s.namaCab}</td>
+
                   </tr>
+
                 `).join("")}
+
               </tbody>
+
             </table>
+
           </div>
+
         ` : `<p class="text-xs text-slate-500 mt-2">Jumlah subzip tetap (${item.baseCount} subzip), belum ada penambahan pada file update ini.</p>`;
 
+
+
         return `
+
           <div class="border ${hasAdditions ? "border-emerald-300 bg-emerald-50/20" : "border-slate-200 bg-slate-50/50"} rounded-xl p-4">
+
             <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2.5 border-b border-slate-200/80">
+
               <div class="flex flex-wrap items-center gap-2">
+
                 <span class="text-xs font-extrabold font-mono bg-blue-900 text-white px-2.5 py-1 rounded-lg">ZIP ${item.zip}</span>
+
                 <span class="text-xs font-bold ${hasAdditions ? "text-emerald-800 bg-emerald-100" : "text-slate-600 bg-slate-200"} px-2.5 py-0.5 rounded-full">
+
                   ${item.baseCount} Subzip (${item.baseHeadCount} Kepala) &rarr; ${item.updateCount} Subzip (${item.updateHeadCount} Kepala)
+
                   ${hasAdditions ? `(+${item.addedSubzips.length} Baru)` : ""}
+
                 </span>
+
                 ${item.hasInvalidInputNote ? `<span class="text-[10px] bg-amber-100 text-amber-900 font-semibold px-2 py-0.5 rounded">Catatan: Ada input Zipcode Seharusnya tidak 5 digit (dicek pakai Zipcode Awal)</span>` : ""}
+
               </div>
+
               <span class="text-[11px] font-semibold text-slate-500">${item.orders.length} Pengajuan Order</span>
+
             </div>
+
+
 
             <div class="mt-2.5 space-y-1.5">
+
               <div class="text-[11px] font-bold text-slate-600 uppercase">Daftar Pengajuan pada Zipcode Ini:</div>
+
               ${orderBadges}
+
             </div>
 
+
+
             ${addedTable}
+
           </div>
+
         `;
+
       }).join("");
+
     }
+
+
 
     function exportComparisonExcel() {
+
       if (!lastComparisonResults.length) return alert("Belum ada hasil pembandingan untuk diexport.");
 
+
+
       const rows = [];
+
       lastComparisonResults.forEach(item => {
+
         if (item.addedSubzips.length === 0) {
+
           rows.push({
+
             "Zipcode": item.zip,
+
             "Jumlah Subzip Awal": item.baseCount,
+
             "Jumlah Subzip Update": item.updateCount,
+
             "Selisih": item.diffCount,
+
             "Subzip Baru": "-",
+
             "Deskripsi Subzip Baru": "Tidak ada penambahan",
+
             "Kelurahan": "-",
+
             "Cabang": "-",
+
             "Order Pengajuan Terkait": item.orders.map(o => `${o.nomor_order} (${o.subzip_seharusnya})`).join("; ")
+
           });
+
         } else {
+
           item.addedSubzips.forEach(s => {
+
             rows.push({
+
               "Zipcode": item.zip,
+
               "Jumlah Subzip Awal": item.baseCount,
+
               "Jumlah Subzip Update": item.updateCount,
+
               "Selisih": `+${item.addedSubzips.length}`,
+
               "Subzip Baru": s.subzip,
+
               "Deskripsi Subzip Baru": s.desc,
+
               "Kelurahan": s.kelurahan,
+
               "Cabang": `${s.kodeCab} - ${s.namaCab}`,
+
               "Order Pengajuan Terkait": item.orders.map(o => `${o.nomor_order} (${o.subzip_seharusnya})`).join("; ")
+
             });
+
           });
+
         }
+
       });
+
+
 
       const ws = XLSX.utils.json_to_sheet(rows);
+
       const wb = XLSX.utils.book_new();
+
       XLSX.utils.book_append_sheet(wb, ws, "Hasil_Pembanding_Wilsur");
+
       XLSX.writeFile(wb, `Hasil_Pembanding_Wilsur_${new Date().toISOString().slice(0, 10)}.xlsx`);
+
     }
 
+
+
     // =========================================================================
+
     // 5. RENDER CHART & DASHBOARD REPORT
+
     // =========================================================================
+
     function updateCharts(filteredData, groupedData) {
+
       const internalCount = filteredData.filter(d => !d.loncat_cabang).length;
+
       const crossCount = filteredData.filter(d => d.loncat_cabang).length;
 
+
+
       document.getElementById("kpiTotal").textContent = filteredData.length;
+
       document.getElementById("kpiInternal").textContent = internalCount;
+
       document.getElementById("kpiCross").textContent = crossCount;
 
+
+
       const labels = Object.values(groupedData).map(g => `ID: ${g.id_cabang}`);
+
       const dataInternal = Object.values(groupedData).map(g => g.internalCount);
+
       const dataCross = Object.values(groupedData).map(g => g.crossCount);
 
+
+
       const ctxBar = document.getElementById("barChartCabang").getContext("2d");
+
       if (barChartInstance) barChartInstance.destroy();
 
+
+
       barChartInstance = new Chart(ctxBar, {
+
         type: "bar",
+
         data: {
+
           labels: labels.length ? labels : ["Belum Ada Data"],
+
           datasets: [
+
             {
+
               label: "Penambahan Wilayah Survey",
+
               data: dataInternal.length ? dataInternal : [0],
+
               backgroundColor: "#1d4ed8",
+
               borderRadius: 6
+
             },
+
             {
+
               label: "Loncat Cabang",
+
               data: dataCross.length ? dataCross : [0],
+
               backgroundColor: "#f59e0b",
+
               borderRadius: 6
+
             }
+
           ]
+
         },
+
         options: {
+
           responsive: true,
+
           maintainAspectRatio: false,
+
           plugins: { legend: { position: "top", labels: { font: { size: 11 } } } },
+
           scales: {
+
             x: { stacked: true, ticks: { font: { size: 10 } } },
+
             y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } }
+
           }
+
         }
+
       });
+
+
 
       const ctxDoughnut = document.getElementById("doughnutChartStatus").getContext("2d");
+
       if (doughnutChartInstance) doughnutChartInstance.destroy();
 
+
+
       doughnutChartInstance = new Chart(ctxDoughnut, {
+
         type: "doughnut",
+
         data: {
+
           labels: ["Penambahan Wilayah Survey", "Loncat Cabang"],
+
           datasets: [{
+
             data: (internalCount === 0 && crossCount === 0) ? [1, 0] : [internalCount, crossCount],
+
             backgroundColor: (internalCount === 0 && crossCount === 0) ? ["#e2e8f0", "#e2e8f0"] : ["#1d4ed8", "#f59e0b"],
+
             borderWidth: 0
+
           }]
+
         },
+
         options: {
+
           responsive: true,
+
           maintainAspectRatio: false,
+
           cutout: "68%",
+
           plugins: { legend: { position: "bottom", labels: { font: { size: 11 } } } }
+
         }
+
       });
+
     }
 
+
+
     function renderDashboard() {
+
       if (!isReportUnlocked()) return;
 
+
+
       const keyword = (document.getElementById("filterSearch")?.value || "").toUpperCase();
+
       const statusFilter = document.getElementById("filterStatus")?.value || "ALL";
 
+
+
       const filtered = allRecords.filter(r => {
+
         const zipTarget = r.zipcode_seharusnya || r.zipcode;
+
         const matchText =
+
           r.id_cabang.includes(keyword) ||
+
           r.nomor_order.includes(keyword) ||
+
           r.nama_calon_anggota.includes(keyword) ||
+
           r.zipcode.includes(keyword) ||
+
           zipTarget.includes(keyword) ||
+
           r.subzip_seharusnya.includes(keyword) ||
+
           r.cabang_pemilik_seharusnya.includes(keyword);
 
+
+
         if (!matchText) return false;
+
         if (statusFilter === "INTERNAL" && r.loncat_cabang) return false;
+
         if (statusFilter === "CROSS" && !r.loncat_cabang) return false;
+
         if (statusFilter === "ADDED_YES" && !r.sudah_ditambahkan) return false;
+
         if (statusFilter === "ADDED_NO" && r.sudah_ditambahkan) return false;
+
         return true;
+
       });
+
+
 
       document.getElementById("totalCount").textContent = filtered.length;
 
+
+
       const grouped = {};
+
       filtered.forEach(item => {
+
         const zipTarget = item.zipcode_seharusnya || item.zipcode;
+
         const key = item.id_cabang;
+
         if (!grouped[key]) {
+
           grouped[key] = {
+
             id_cabang: item.id_cabang,
+
             total: 0,
+
             internalCount: 0,
+
             crossCount: 0,
+
             internalDetails: {},
+
             crossDetails: {}
+
           };
+
         }
+
         grouped[key].total += 1;
 
+
+
         if (!item.loncat_cabang) {
+
           grouped[key].internalCount += 1;
+
           const detailKey = `${item.zipcode}|${zipTarget}|${item.subzip_seharusnya}`;
+
           grouped[key].internalDetails[detailKey] = (grouped[key].internalDetails[detailKey] || 0) + 1;
+
         } else {
+
           grouped[key].crossCount += 1;
+
           const crossKey = `${item.zipcode}|${zipTarget}|${item.subzip}|${item.subzip_seharusnya}|${item.cabang_pemilik_seharusnya}`;
+
           grouped[key].crossDetails[crossKey] = (grouped[key].crossDetails[crossKey] || 0) + 1;
+
         }
+
       });
+
+
 
       if (document.getElementById("barChartCabang")) {
+
         updateCharts(filtered, grouped);
+
       }
+
+
 
       const reportContainer = document.getElementById("reportContainer");
+
       const groupKeys = Object.keys(grouped);
 
+
+
       if (groupKeys.length === 0) {
+
         reportContainer.innerHTML = `<div class="col-span-full text-center py-8 text-sm text-slate-400">Belum ada data yang sesuai filter.</div>`;
+
       } else {
+
         reportContainer.innerHTML = groupKeys.map(k => {
+
           const g = grouped[k];
 
+
+
           const internalList = Object.entries(g.internalDetails).map(([pair, count]) => {
+
             const [zipAwal, zipSeharusnya, dusunRwSeharusnya] = pair.split("|");
+
             const zipLabel = (zipAwal && zipAwal !== zipSeharusnya)
+
               ? `Zipcode ${zipAwal} &rarr; <strong>${zipSeharusnya}</strong>`
+
               : `<strong>Zipcode ${zipSeharusnya}</strong>`;
+
             return `<li class="flex items-start gap-2 text-xs text-slate-700">
+
               <span class="text-blue-600 font-bold">•</span>
+
               <span>Penambahan Wilayah Survey: ${zipLabel} dengan <strong>No. Dusun / No. RW seharusnya ${dusunRwSeharusnya}</strong> <span class="text-slate-500">(${count} order)</span></span>
+
             </li>`;
+
           }).join("");
+
+
 
           const crossList = Object.entries(g.crossDetails).map(([pair, count]) => {
+
             const [zipAwal, zipSeharusnya, subAwal, dusunRwSeharusnya, pemilik] = pair.split("|");
+
             const zipInfo = (zipAwal && zipAwal !== zipSeharusnya)
+
               ? `Zipcode ${zipAwal} &rarr; <strong>${zipSeharusnya}</strong>`
+
               : `Zipcode <strong>${zipSeharusnya}</strong>`;
+
             return `<li class="flex items-start gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 p-2.5 rounded-lg">
+
               <span class="text-amber-600 font-bold">⚠</span>
+
               <span>
+
                 <strong>Loncat Cabang:</strong> ${zipInfo} (Subzip input: ${subAwal} / No. Dusun / No. RW seharusnya: <strong>${dusunRwSeharusnya}</strong>) &rarr; Tujuan Cabang: <strong>${pemilik}</strong> <span class="text-amber-700">(${count} order)</span>.
+
               </span>
+
             </li>`;
+
           }).join("");
 
+
+
           return `
+
             <div class="border border-slate-200 rounded-xl p-4 bg-slate-50/60 flex flex-col justify-between">
+
               <div>
+
                 <div class="flex justify-between items-start border-b border-slate-200 pb-2.5 mb-3">
+
                   <div>
+
                     <span class="text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-100 px-2 py-0.5 rounded">ID CABANG</span>
+
                     <h4 class="text-base font-bold text-slate-900 mt-1">${g.id_cabang}</h4>
+
                   </div>
+
                   <div class="text-right">
+
                     <span class="text-[11px] text-slate-500 block">Total Pengajuan</span>
+
                     <span class="text-lg font-extrabold text-blue-900">${g.total} <span class="text-xs font-normal text-slate-600">Data</span></span>
+
                   </div>
+
                 </div>
+
                 <ul class="space-y-2">
+
                   ${internalList}
+
                   ${crossList}
+
                 </ul>
+
               </div>
+
             </div>
+
           `;
+
         }).join("");
+
       }
+
+
 
       const tbody = document.getElementById("rawTableBody");
+
       tbody.innerHTML = [...filtered].reverse().map(r => {
+
         const zipTarget = r.zipcode_seharusnya || r.zipcode;
+
         const isAdded = Boolean(r.sudah_ditambahkan);
+
         return `
+
         <tr class="hover:bg-slate-50 ${isAdded ? "bg-emerald-50/30" : ""}">
+
           <td class="p-3 text-[11px] text-slate-500 whitespace-nowrap">${r.timestamp}</td>
+
           <td class="p-3"><div class="font-bold text-slate-800">${r.id_cabang}</div></td>
+
           <td class="p-3">
+
             <div class="font-semibold text-blue-800">${r.nomor_order}</div>
+
             <div class="text-slate-600">${r.nama_calon_anggota}</div>
+
           </td>
+
           <td class="p-3 font-mono">
+
             <div>${r.zipcode} &rarr; <strong class="text-blue-700">${zipTarget}</strong></div>
+
           </td>
+
           <td class="p-3">
+
             <div><span class="font-mono text-slate-500">${r.subzip}</span> &rarr; <strong class="text-emerald-700">${r.subzip_seharusnya}</strong></div>
+
           </td>
+
           <td class="p-3">
+
             ${r.loncat_cabang
+
               ? `<span class="inline-block bg-amber-100 text-amber-900 font-semibold px-2.5 py-1 rounded-md text-[11px]">Loncat Cabang: ${r.cabang_pemilik_seharusnya}</span>`
+
               : `<span class="inline-block bg-blue-100 text-blue-800 font-medium px-2.5 py-1 rounded-md text-[11px]">Penambahan Wilayah Survey</span>`
+
             }
+
           </td>
+
           <td class="p-3 text-center whitespace-nowrap">
+
             <label class="inline-flex items-center justify-center gap-2 cursor-pointer select-none px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 transition">
+
               <input type="checkbox" ${isAdded ? "checked" : ""}
+
                 onchange="toggleAddedCheckbox(this, ${r.row_index}, '${r.nomor_order}')"
+
                 class="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer">
+
               <span id="chk-label-${r.row_index}" class="${isAdded ? "text-[11px] font-bold text-emerald-700" : "text-[11px] font-medium text-slate-500"}">
+
                 ${isAdded ? "Sudah" : "Belum"}
+
               </span>
+
             </label>
+
           </td>
+
         </tr>
+
       `}).join("");
+
     }
+
+
 
     function copySummaryText() {
+
       if (allRecords.length === 0) return alert("Belum ada data untuk disalin.");
 
+
+
       const grouped = {};
+
       allRecords.forEach(item => {
+
         const zipTarget = item.zipcode_seharusnya || item.zipcode;
+
         const key = item.id_cabang;
+
         if (!grouped[key]) {
+
           grouped[key] = { id_cabang: item.id_cabang, total: 0, lines: [] };
+
         }
+
         grouped[key].total += 1;
+
         const statusMark = item.sudah_ditambahkan ? "✅ Sudah Ditambahkan" : "⏳ Belum Ditambahkan";
+
         if (!item.loncat_cabang) {
+
           grouped[key].lines.push(`- [PENAMBAHAN WILAYAH SURVEY] Zipcode seharusnya ${zipTarget} (awal: ${item.zipcode}) dengan No. Dusun / No. RW seharusnya ${item.subzip_seharusnya} (Order: ${item.nomor_order}) [${statusMark}]`);
+
         } else {
+
           grouped[key].lines.push(`- [LONCAT CABANG] Zipcode seharusnya ${zipTarget} / No. Dusun / No. RW seharusnya ${item.subzip_seharusnya} -> Cabang Tujuan: ${item.cabang_pemilik_seharusnya} (Order: ${item.nomor_order}) [${statusMark}]`);
+
         }
+
       });
+
+
 
       let text = "*REPORT MAPPING AREA & COVERAGE CABANG*\n\n";
+
       Object.values(grouped).forEach(g => {
+
         text += `*ID Cabang:* ${g.id_cabang}\n*Jumlah Total:* ${g.total}\n*Detail:*\n${g.lines.join("\n")}\n\n`;
+
       });
+
+
 
       navigator.clipboard.writeText(text).then(() => {
+
         alert("Teks report berhasil disalin! Siap ditempel ke WhatsApp.");
+
       });
+
     }
+
+
 
     function exportExcel() {
+
       if (allRecords.length === 0) return alert("Belum ada data untuk diexport.");
+
       const rows = allRecords.map((r, idx) => ({
+
         "No": idx + 1,
+
         "Timestamp": r.timestamp,
+
         "ID Cabang": r.id_cabang,
+
         "Nomor Order": r.nomor_order,
+
         "Nama Calon Anggota": r.nama_calon_anggota,
+
         "Zipcode Saat Ini": r.zipcode,
+
         "Zipcode Seharusnya": r.zipcode_seharusnya || r.zipcode,
+
         "Subzip Saat Ini": r.subzip,
+
         "No. Dusun / No. RW Seharusnya": r.subzip_seharusnya,
+
         "Kategori Pengajuan": r.loncat_cabang ? "LONCAT CABANG" : "PENAMBAHAN WILAYAH SURVEY",
+
         "Nama Cabang Tujuan": r.cabang_pemilik_seharusnya,
+
         "Sudah Ditambahkan": r.sudah_ditambahkan ? "SUDAH" : "BELUM"
+
       }));
 
+
+
       const ws = XLSX.utils.json_to_sheet(rows);
+
       const wb = XLSX.utils.book_new();
+
       XLSX.utils.book_append_sheet(wb, ws, "Report_Mapping_Area");
+
       XLSX.writeFile(wb, `Report_Mapping_Area_Cabang_${new Date().toISOString().slice(0, 10)}.xlsx`);
+
     }
+
   </script>
+
   <script>
+
     document.addEventListener('contextmenu', e => e.preventDefault());
+
     document.onkeydown = function(e) {
+
       if (e.keyCode === 123 ||
+
          (e.ctrlKey && e.shiftKey && (e.keyCode === 73 || e.keyCode === 74)) ||
+
          (e.ctrlKey && e.keyCode === 85)) {
+
         return false;
+
       }
+
     };
+
   </script>
+
 </body>
+
 </html>

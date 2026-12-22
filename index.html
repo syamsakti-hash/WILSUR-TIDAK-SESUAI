@@ -80,7 +80,7 @@
 
           <h1 class="text-lg sm:text-xl font-bold tracking-tight">Sistem Pendataan & Report Mapping</h1>
 
-          <p class="text-xs text-blue-200">Validasi Mapping Zipcode, No. Dusun / No. RW & Pemindahan Coverage Cabang</p>
+          <p class="text-xs text-blue-200">Validasi Mapping Zipcode, No. Dusun / No. RW, Kecamatan, Kelurahan & Pemindahan Coverage Cabang</p>
 
         </div>
 
@@ -249,6 +249,34 @@
               <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nama Calon Anggota *</label>
 
               <input type="text" id="nama_calon_anggota" required placeholder="Nama Lengkap Calon Anggota"
+
+                class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 uppercase">
+
+            </div>
+
+          </div>
+
+
+
+          <!-- Baris Nama Kecamatan & Nama Kelurahan -->
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+            <div>
+
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nama Kecamatan *</label>
+
+              <input type="text" id="kecamatan" required placeholder="Contoh: CILEUNGSI"
+
+                class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 uppercase">
+
+            </div>
+
+            <div>
+
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nama Kelurahan / Desa *</label>
+
+              <input type="text" id="kelurahan" required placeholder="Contoh: PASIR ANGIN"
 
                 class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 uppercase">
 
@@ -744,13 +772,13 @@
 
             <h3 class="text-base font-bold text-slate-800">Rincian Report per ID Cabang</h3>
 
-            <p class="text-xs text-slate-500">Menampilkan detail Zipcode, No. Dusun / No. RW seharusnya, serta keterangan cabang tujuan.</p>
+            <p class="text-xs text-slate-500">Menampilkan detail Zipcode, Kecamatan, Kelurahan, No. Dusun / No. RW seharusnya, serta keterangan cabang tujuan.</p>
 
           </div>
 
           <div class="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
 
-            <input type="text" id="filterSearch" onkeyup="renderDashboard()" placeholder="Cari ID Cabang, Zipcode, Dusun/RW..."
+            <input type="text" id="filterSearch" onkeyup="renderDashboard()" placeholder="Cari Cabang, Kec, Kel, Zipcode..."
 
               class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-500">
 
@@ -805,6 +833,8 @@
                 <th class="p-3 font-semibold">ID Cabang</th>
 
                 <th class="p-3 font-semibold">Order & Calon Anggota</th>
+
+                <th class="p-3 font-semibold">Kecamatan & Kelurahan</th>
 
                 <th class="p-3 font-semibold">Zipcode (Awal &rarr; Seharusnya)</th>
 
@@ -1240,6 +1270,10 @@
 
         nama_calon_anggota: document.getElementById("nama_calon_anggota").value.trim().toUpperCase(),
 
+        kecamatan: document.getElementById("kecamatan").value.trim().toUpperCase(),
+
+        kelurahan: document.getElementById("kelurahan").value.trim().toUpperCase(),
+
         zipcode: document.getElementById("zipcode").value.trim(),
 
         zipcode_seharusnya: document.getElementById("zipcode_seharusnya").value.trim(),
@@ -1560,8 +1594,6 @@
 
 
 
-      // Ambil angka (contoh: "02", "2", "005", "5")
-
       const numbers = text.match(/\d+/g) || [];
 
       numbers.forEach(n => {
@@ -1570,19 +1602,17 @@
 
         if (!isNaN(numInt)) {
 
-          tokens.add(String(numInt));                 // misal: "2" atau "5"
+          tokens.add(String(numInt));
 
-          tokens.add(String(numInt).padStart(2, "0")); // misal: "02" atau "05"
+          tokens.add(String(numInt).padStart(2, "0"));
 
-          tokens.add(String(numInt).padStart(3, "0")); // misal: "002" atau "005"
+          tokens.add(String(numInt).padStart(3, "0"));
 
         }
 
       });
 
 
-
-      // Ambil kata kunci nama dusun / lingkungan (>= 4 huruf, abaikan stopword umum)
 
       const stopWords = new Set(["DUSUN", "DSN", "RW", "RT", "LINGKUNGAN", "LINGK", "BLOK", "KAMPUNG", "KP", "DESA", "KEL", "KELURAHAN", "NO", "NOMOR", "DAN", "ATAU"]);
 
@@ -1614,8 +1644,6 @@
 
 
 
-      // Kecocokan langsung substring (jika user input persis)
-
       if (raw.length >= 3 && desc.includes(raw)) return true;
 
 
@@ -1629,8 +1657,6 @@
       return tokens.some(tok => {
 
         if (/^\d+$/.test(tok)) {
-
-          // Untuk angka, pastikan batas kata agar "2" tidak salah cocok dengan "12" atau "20"
 
           const regex = new RegExp(`(^|\\D)0*${parseInt(tok, 10)}(\\D|$)`);
 
@@ -2248,8 +2274,6 @@
 
 
 
-        // Auto-ceklis untuk pengajuan yang cocok & belum tercentang
-
         const toAutoCheck = checkResults.filter(item => item.isMatched && !item.record.sudah_ditambahkan);
 
         let autoCheckedCount = 0;
@@ -2404,6 +2428,12 @@
 
           const freshRec = allRecords.find(r => r.row_index === o.row_index) || o;
 
+          const kecKelInfo = (freshRec.kecamatan || freshRec.kelurahan)
+
+            ? ` • <span class="text-slate-600">Kec. ${freshRec.kecamatan || "-"} / Kel. ${freshRec.kelurahan || "-"}</span>`
+
+            : "";
+
           return `
 
             <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-[11px]">
@@ -2412,7 +2442,7 @@
 
                 <span class="font-bold text-slate-800">Cabang ${freshRec.id_cabang}</span> •
 
-                <span class="font-mono text-blue-700">${freshRec.nomor_order}</span> (${freshRec.nama_calon_anggota}) &bull;
+                <span class="font-mono text-blue-700">${freshRec.nomor_order}</span> (${freshRec.nama_calon_anggota})${kecKelInfo} &bull;
 
                 <span class="font-mono text-slate-500">Subzip Awal: ${freshRec.subzip}</span> &rarr;
 
@@ -2594,6 +2624,12 @@
 
         const isChecked = Boolean(rec.sudah_ditambahkan);
 
+        const kecKelInfo = (rec.kecamatan || rec.kelurahan)
+
+          ? `<span class="bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded">Kec. <strong>${rec.kecamatan || "-"}</strong> / Kel. <strong>${rec.kelurahan || "-"}</strong></span>`
+
+          : "";
+
 
 
         const matchTable = item.isMatched ? `
@@ -2690,6 +2726,8 @@
 
             <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
 
+              ${kecKelInfo}
+
               <span class="bg-slate-200/80 text-slate-800 px-2 py-0.5 rounded font-mono">Subzip Awal: <strong>${rec.subzip}</strong></span>
 
               <span class="text-slate-400 font-bold">&rarr;</span>
@@ -2744,7 +2782,7 @@
 
             "Cabang": "-",
 
-            "Order Pengajuan Terkait": item.orders.map(o => `${o.nomor_order} (Subzip Awal: ${o.subzip} -> ${o.subzip_seharusnya})`).join("; ")
+            "Order Pengajuan Terkait": item.orders.map(o => `${o.nomor_order} (Kec: ${o.kecamatan || "-"}, Kel: ${o.kelurahan || "-"}, Subzip Awal: ${o.subzip} -> ${o.subzip_seharusnya})`).join("; ")
 
           });
 
@@ -2770,7 +2808,7 @@
 
               "Cabang": `${s.kodeCab} - ${s.namaCab}`,
 
-              "Order Pengajuan Terkait": item.orders.map(o => `${o.nomor_order} (Subzip Awal: ${o.subzip} -> ${o.subzip_seharusnya})`).join("; ")
+              "Order Pengajuan Terkait": item.orders.map(o => `${o.nomor_order} (Kec: ${o.kecamatan || "-"}, Kel: ${o.kelurahan || "-"}, Subzip Awal: ${o.subzip} -> ${o.subzip_seharusnya})`).join("; ")
 
             });
 
@@ -2811,6 +2849,10 @@
           "ID Cabang": rec.id_cabang,
 
           "Nama Calon Anggota": rec.nama_calon_anggota,
+
+          "Kecamatan": rec.kecamatan || "-",
+
+          "Kelurahan": rec.kelurahan || "-",
 
           "Zipcode Awal": rec.zipcode,
 
@@ -3002,19 +3044,23 @@
 
         const matchText =
 
-          r.id_cabang.includes(keyword) ||
+          (r.id_cabang || "").includes(keyword) ||
 
-          r.nomor_order.includes(keyword) ||
+          (r.nomor_order || "").includes(keyword) ||
 
-          r.nama_calon_anggota.includes(keyword) ||
+          (r.nama_calon_anggota || "").includes(keyword) ||
 
-          r.zipcode.includes(keyword) ||
+          (r.kecamatan || "").includes(keyword) ||
 
-          zipTarget.includes(keyword) ||
+          (r.kelurahan || "").includes(keyword) ||
 
-          r.subzip_seharusnya.includes(keyword) ||
+          (r.zipcode || "").includes(keyword) ||
 
-          r.cabang_pemilik_seharusnya.includes(keyword);
+          (zipTarget || "").includes(keyword) ||
+
+          (r.subzip_seharusnya || "").includes(keyword) ||
+
+          (r.cabang_pemilik_seharusnya || "").includes(keyword);
 
 
 
@@ -3074,7 +3120,7 @@
 
           grouped[key].internalCount += 1;
 
-          const detailKey = `${item.zipcode}|${zipTarget}|${item.subzip_seharusnya}`;
+          const detailKey = `${item.zipcode}|${zipTarget}|${item.kecamatan || "-"}|${item.kelurahan || "-"}|${item.subzip_seharusnya}`;
 
           grouped[key].internalDetails[detailKey] = (grouped[key].internalDetails[detailKey] || 0) + 1;
 
@@ -3082,7 +3128,7 @@
 
           grouped[key].crossCount += 1;
 
-          const crossKey = `${item.zipcode}|${zipTarget}|${item.subzip}|${item.subzip_seharusnya}|${item.cabang_pemilik_seharusnya}`;
+          const crossKey = `${item.zipcode}|${zipTarget}|${item.kecamatan || "-"}|${item.kelurahan || "-"}|${item.subzip}|${item.subzip_seharusnya}|${item.cabang_pemilik_seharusnya}`;
 
           grouped[key].crossDetails[crossKey] = (grouped[key].crossDetails[crossKey] || 0) + 1;
 
@@ -3120,7 +3166,7 @@
 
           const internalList = Object.entries(g.internalDetails).map(([pair, count]) => {
 
-            const [zipAwal, zipSeharusnya, dusunRwSeharusnya] = pair.split("|");
+            const [zipAwal, zipSeharusnya, kec, kel, dusunRwSeharusnya] = pair.split("|");
 
             const zipLabel = (zipAwal && zipAwal !== zipSeharusnya)
 
@@ -3128,11 +3174,13 @@
 
               : `<strong>Zipcode ${zipSeharusnya}</strong>`;
 
+            const areaLabel = (kec !== "-" || kel !== "-") ? ` (Kec. ${kec}, Kel. ${kel})` : "";
+
             return `<li class="flex items-start gap-2 text-xs text-slate-700">
 
               <span class="text-blue-600 font-bold">•</span>
 
-              <span>Penambahan Wilayah Survey: ${zipLabel} dengan <strong>No. Dusun / No. RW seharusnya ${dusunRwSeharusnya}</strong> <span class="text-slate-500">(${count} order)</span></span>
+              <span>Penambahan Wilayah Survey: ${zipLabel}${areaLabel} dengan <strong>No. Dusun / No. RW seharusnya ${dusunRwSeharusnya}</strong> <span class="text-slate-500">(${count} order)</span></span>
 
             </li>`;
 
@@ -3142,7 +3190,7 @@
 
           const crossList = Object.entries(g.crossDetails).map(([pair, count]) => {
 
-            const [zipAwal, zipSeharusnya, subAwal, dusunRwSeharusnya, pemilik] = pair.split("|");
+            const [zipAwal, zipSeharusnya, kec, kel, subAwal, dusunRwSeharusnya, pemilik] = pair.split("|");
 
             const zipInfo = (zipAwal && zipAwal !== zipSeharusnya)
 
@@ -3150,13 +3198,15 @@
 
               : `Zipcode <strong>${zipSeharusnya}</strong>`;
 
+            const areaLabel = (kec !== "-" || kel !== "-") ? ` [Kec. ${kec}, Kel. ${kel}]` : "";
+
             return `<li class="flex items-start gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 p-2.5 rounded-lg">
 
               <span class="text-amber-600 font-bold">⚠</span>
 
               <span>
 
-                <strong>Loncat Cabang:</strong> ${zipInfo} (Subzip input: ${subAwal} / No. Dusun / No. RW seharusnya: <strong>${dusunRwSeharusnya}</strong>) &rarr; Tujuan Cabang: <strong>${pemilik}</strong> <span class="text-amber-700">(${count} order)</span>.
+                <strong>Loncat Cabang:</strong> ${zipInfo}${areaLabel} (Subzip input: ${subAwal} / No. Dusun / No. RW seharusnya: <strong>${dusunRwSeharusnya}</strong>) &rarr; Tujuan Cabang: <strong>${pemilik}</strong> <span class="text-amber-700">(${count} order)</span>.
 
               </span>
 
@@ -3236,6 +3286,14 @@
 
           </td>
 
+          <td class="p-3">
+
+            <div class="font-semibold text-slate-800">${r.kecamatan || "-"}</div>
+
+            <div class="text-[11px] text-slate-500">${r.kelurahan || "-"}</div>
+
+          </td>
+
           <td class="p-3 font-mono">
 
             <div>${r.zipcode} &rarr; <strong class="text-blue-700">${zipTarget}</strong></div>
@@ -3312,13 +3370,15 @@
 
         const statusMark = item.sudah_ditambahkan ? "✅ Sudah Ditambahkan" : "⏳ Belum Ditambahkan";
 
+        const areaInfo = (item.kecamatan || item.kelurahan) ? ` | Kec. ${item.kecamatan || "-"}, Kel. ${item.kelurahan || "-"}` : "";
+
         if (!item.loncat_cabang) {
 
-          grouped[key].lines.push(`- [PENAMBAHAN WILAYAH SURVEY] Zipcode seharusnya ${zipTarget} (awal: ${item.zipcode}) dengan No. Dusun / No. RW seharusnya ${item.subzip_seharusnya} (Order: ${item.nomor_order}) [${statusMark}]`);
+          grouped[key].lines.push(`- [PENAMBAHAN WILAYAH SURVEY] Zipcode seharusnya ${zipTarget} (awal: ${item.zipcode})${areaInfo} dengan No. Dusun / No. RW seharusnya ${item.subzip_seharusnya} (Order: ${item.nomor_order}) [${statusMark}]`);
 
         } else {
 
-          grouped[key].lines.push(`- [LONCAT CABANG] Zipcode seharusnya ${zipTarget} / No. Dusun / No. RW seharusnya ${item.subzip_seharusnya} -> Cabang Tujuan: ${item.cabang_pemilik_seharusnya} (Order: ${item.nomor_order}) [${statusMark}]`);
+          grouped[key].lines.push(`- [LONCAT CABANG] Zipcode seharusnya ${zipTarget}${areaInfo} / No. Dusun / No. RW seharusnya ${item.subzip_seharusnya} -> Cabang Tujuan: ${item.cabang_pemilik_seharusnya} (Order: ${item.nomor_order}) [${statusMark}]`);
 
         }
 
@@ -3361,6 +3421,10 @@
         "Nomor Order": r.nomor_order,
 
         "Nama Calon Anggota": r.nama_calon_anggota,
+
+        "Kecamatan": r.kecamatan || "-",
+
+        "Kelurahan": r.kelurahan || "-",
 
         "Zipcode Saat Ini": r.zipcode,
 

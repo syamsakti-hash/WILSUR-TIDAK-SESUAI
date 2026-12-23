@@ -1464,7 +1464,22 @@
     }
 
     function validateRowAgainstMaster(r, masterByZip) {
-      const zipTarget = String(r.zipcode_seharusnya || r.zipcode || "").replace(/^'/, "").replace(/\D/g, "").trim();
+      const zipAwalRaw = String(r.zipcode || "").replace(/^'/, "").replace(/\D/g, "").trim();
+      const zipSeharusnyaRaw = String(r.zipcode_seharusnya || "").replace(/^'/, "").replace(/\D/g, "").trim();
+
+      // Aturan: jika zipcode seharusnya kosong atau diisi kode subzip (bukan 5 digit, mis. 0501 / 501),
+      // maka gunakan zipcode awal (5 digit) sebagai zipTarget & tandai untuk diubah di Excel.
+      let zipTarget = zipSeharusnyaRaw;
+      let zipAutoFixed = false;
+      if (!zipSeharusnyaRaw || zipSeharusnyaRaw.length !== 5) {
+        if (zipAwalRaw && zipAwalRaw.length === 5) {
+          zipTarget = zipAwalRaw;
+          zipAutoFixed = true;
+        } else {
+          zipTarget = zipAwalRaw || zipSeharusnyaRaw;
+        }
+      }
+
       const subzipAwalRaw = String(r.subzip || "").replace(/^'/, "").replace(/\D/g, "").trim();
       const subzipAwalPadded = subzipAwalRaw ? subzipAwalRaw.padStart(4, "0") : "";
       const subzipAwalPrefix = subzipAwalPadded.length >= 2 ? subzipAwalPadded.slice(0, 2) : "";
@@ -1474,6 +1489,7 @@
       const kelTargetRaw = String(r.kelurahan_seharusnya || r.kelurahan || "").trim().toUpperCase();
       const kelTarget = normTextVal(kelTargetRaw);
       const kelTargetClean = normKelurahanAlias(kelTargetRaw);
+      const kelTargetNoSpace = kelTargetClean.replace(/\s+/g, "");
       const pengajuanRaw = String(r.subzip_seharusnya || "").replace(/^'/, "").trim();
       const pTok = extractTokensVal(pengajuanRaw);
 
@@ -1488,11 +1504,13 @@
           status_existing: "",
           auto_kec: "",
           auto_kel: "",
-          catatan: `ZIP ${zipTarget || "-"} tidak ditemukan pada referensi wilsur existing`
+          zip_fixed: zipTarget,
+          zip_auto_fixed: zipAutoFixed,
+          catatan: `ZIP ${zipTarget || "-"} tidak ditemukan pada referensi wilsur existing` + (zipAutoFixed ? ` (Zipcode seharusnya '${zipSeharusnyaRaw}' diganti ke Zipcode awal '${zipTarget}')` : "")
         };
       }
 
-      // Lapis 2 (Dipakai di KEDUA jalur): Cek Deskripsi (RW/Dusun/RT/Nama) ATAU Kode Subzip (Prefix XX + YY)
+      // Lapis 2 (Dipakai di SEMUA jalur): Cek Deskripsi (RW/Dusun/RT/Nama) ATAU Kode Subzip (Prefix XX + YY)
       const checkListMatch = (rows) => {
         const prefixesInKel = new Set(
           rows.map(m => String(m[1] || "").padStart(4, "0").slice(0, 2)).filter(p => p.length === 2)
@@ -1548,6 +1566,8 @@
         return null;
       };
 
+      const zipNote = zipAutoFixed ? ` [Zip seharusnya '${zipSeharusnyaRaw}' diubah ke Zip awal '${zipTarget}']` : "";
+
       // =========================================================================
       // JALUR 2: KECAMATAN & KELURAHAN KOSONG -> KUNCI KEPALA SUBZIP AWAL + AUTO-FILL
       // =========================================================================
@@ -1573,7 +1593,9 @@
               status_existing: "AC",
               auto_kec: String(hit.row[5] || autoKec),
               auto_kel: String(hit.row[6] || autoKel),
-              catatan: `Auto-fill Kec/Kel dari kepala subzip ${subzipAwalPrefix}xx. Cocok via ${hit.method}`
+              zip_fixed: zipTarget,
+              zip_auto_fixed: zipAutoFixed,
+              catatan: `Auto-fill Kec/Kel dari kepala subzip ${subzipAwalPrefix}xx. Cocok via ${hit.method}${zipNote}`
             };
           } else {
             const samples = prefixRows.slice(0, 4).map(m => `${String(m[1] || "").padStart(4, "0")} (${String(m[2] || "").split("-").pop().trim()})`).join(", ");
@@ -1587,16 +1609,17 @@
               status_existing: "",
               auto_kec: autoKec,
               auto_kel: autoKel,
-              catatan: `Auto-fill Kec/Kel dari kepala subzip ${subzipAwalPrefix}xx (${autoKel}). Existing: ${samples}${extra}`
+              zip_fixed: zipTarget,
+              zip_auto_fixed: zipAutoFixed,
+              catatan: `Auto-fill Kec/Kel dari kepala subzip ${subzipAwalPrefix}xx (${autoKel}). Existing: ${samples}${extra}${zipNote}`
             };
           }
         }
       }
 
       // =========================================================================
-      // JALUR 1: KECAMATAN / KELURAHAN SUDAH ADA (TETAP PAKAI CARA AWAL)
+      // JALUR 1: KECAMATAN / KELURAHAN SUDAH ADA (TERMASUK BEDA SPASI "INDRA LOKA I" vs "INDRALOKA I")
       // =========================================================================
-      // Lapis 1a: Filter ketat berdasarkan Kecamatan (jika kecamatan pengajuan diisi)
       let pool = candidatesInZip;
       if (kecTargetClean) {
         const inKec = candidatesInZip.filter(m => {
@@ -1608,27 +1631,26 @@
         }
       }
 
-      // Lapis 1b: Kelompokkan per kelurahan (bersihkan alias kurung)
       const exactKelRows = [];
       const fuzzyKelRows = [];
-      const otherKelRows = [];
       const uniqueKels = new Set();
 
       for (const m of pool) {
         const mKelRaw = String(m[6] || "");
         const mKel = normTextVal(mKelRaw);
         const mKelClean = normKelurahanAlias(mKelRaw);
+        const mKelNoSpace = mKelClean.replace(/\s+/g, "");
         if (mKelClean) uniqueKels.add(mKelClean);
-        if (kelTargetClean && (mKelClean === kelTargetClean || mKel === kelTarget)) {
+
+        // Cocok exact ATAU cocok tanpa spasi (mis. "INDRA LOKA I" === "INDRALOKA I")
+        if (kelTargetClean && (mKelClean === kelTargetClean || mKel === kelTarget || mKelNoSpace === kelTargetNoSpace)) {
           exactKelRows.push(m);
         } else if (kelTargetClean && similarityScore(mKelClean, kelTargetClean) >= 0.80) {
           fuzzyKelRows.push(m);
-        } else {
-          otherKelRows.push(m);
         }
       }
 
-      // 1. Cek Exact Kelurahan (dalam ZIP + Kecamatan yang sama)
+      // 1. Cek Exact Kelurahan (termasuk beda spasi)
       if (exactKelRows.length > 0) {
         const hit = checkListMatch(exactKelRows);
         if (hit) {
@@ -1642,7 +1664,9 @@
             status_existing: "AC",
             auto_kec: String(hit.row[5] || ""),
             auto_kel: String(hit.row[6] || ""),
-            catatan: `Cocok via ${hit.method} (exact kelurahan)`
+            zip_fixed: zipTarget,
+            zip_auto_fixed: zipAutoFixed,
+            catatan: `Cocok via ${hit.method} (exact/spasi kelurahan)${zipNote}`
           };
         }
       }
@@ -1660,12 +1684,58 @@
             status_existing: "AC",
             auto_kec: String(hit.row[5] || ""),
             auto_kel: String(hit.row[6] || ""),
-            catatan: `Cocok via ${hit.method} (fuzzy kelurahan ${hit.row[6]})`
+            zip_fixed: zipTarget,
+            zip_auto_fixed: zipAutoFixed,
+            catatan: `Cocok via ${hit.method} (fuzzy kelurahan ${hit.row[6]})${zipNote}`
           };
         }
       }
 
-      // 3. Tidak ditemukan -> susun catatan daftar existing
+      // 3. Fallback: jika nama kelurahan TIDAK ADA di wilsur existing, cek berdasarkan KODE SUBZIP (kepala 2 digit subzip awal)
+      if (exactKelRows.length === 0 && fuzzyKelRows.length === 0 && subzipAwalPrefix) {
+        const prefixRows = candidatesInZip.filter(
+          m => String(m[1] || "").padStart(4, "0").slice(0, 2) === subzipAwalPrefix
+        );
+        if (prefixRows.length > 0) {
+          const refRow = prefixRows[0];
+          const autoKec = String(refRow[5] || "").trim();
+          const autoKel = String(refRow[6] || "").trim();
+          const hit = checkListMatch(prefixRows);
+          if (hit) {
+            return {
+              validasi: "Sudah",
+              status_review: "Sudah - Perlu Cek Manual (Ejaan/Parsial)",
+              subzip_cocok: String(hit.row[1] || "").padStart(4, "0"),
+              kelurahan_cocok: String(hit.row[6] || autoKel),
+              deskripsi_cocok: String(hit.row[2] || ""),
+              status_existing: "AC",
+              auto_kec: String(hit.row[5] || autoKec),
+              auto_kel: String(hit.row[6] || autoKel),
+              zip_fixed: zipTarget,
+              zip_auto_fixed: zipAutoFixed,
+              catatan: `Kelurahan '${kelTargetRaw}' tidak ada di ZIP ${zipTarget}; dicek dari kepala subzip ${subzipAwalPrefix}xx (${autoKel}). Cocok via ${hit.method}${zipNote}`
+            };
+          } else {
+            const samples = prefixRows.slice(0, 4).map(m => `${String(m[1] || "").padStart(4, "0")} (${String(m[2] || "").split("-").pop().trim()})`).join(", ");
+            const extra = prefixRows.length > 4 ? `, ... (total ${prefixRows.length} subzip)` : "";
+            return {
+              validasi: "Belum",
+              status_review: "Belum - Tidak Ditemukan di Kelurahan",
+              subzip_cocok: "",
+              kelurahan_cocok: "",
+              deskripsi_cocok: "",
+              status_existing: "",
+              auto_kec: autoKec,
+              auto_kel: autoKel,
+              zip_fixed: zipTarget,
+              zip_auto_fixed: zipAutoFixed,
+              catatan: `Kelurahan '${kelTargetRaw}' tidak ada di ZIP ${zipTarget}; dicek dari kepala subzip ${subzipAwalPrefix}xx (${autoKel}). Existing: ${samples}${extra}${zipNote}`
+            };
+          }
+        }
+      }
+
+      // 4. Tidak ditemukan -> susun catatan daftar existing
       if (exactKelRows.length > 0) {
         const samples = exactKelRows.slice(0, 4).map(m => String(m[2] || "").split("-").pop().trim()).join(", ");
         const extra = exactKelRows.length > 4 ? `, ... (total ${exactKelRows.length} subzip)` : "";
@@ -1678,7 +1748,9 @@
           status_existing: "",
           auto_kec: "",
           auto_kel: "",
-          catatan: `Belum ada di ${kelTargetRaw}. Existing: ${samples}${extra}`
+          zip_fixed: zipTarget,
+          zip_auto_fixed: zipAutoFixed,
+          catatan: `Belum ada di ${kelTargetRaw}. Existing: ${samples}${extra}${zipNote}`
         };
       } else {
         const avail = [...uniqueKels].slice(0, 4).join(", ");
@@ -1691,9 +1763,11 @@
           status_existing: "",
           auto_kec: "",
           auto_kel: "",
-          catatan: kelTargetRaw
+          zip_fixed: zipTarget,
+          zip_auto_fixed: zipAutoFixed,
+          catatan: (kelTargetRaw
             ? `Kelurahan '${kelTargetRaw}' tidak ditemukan di ZIP ${zipTarget}${kecTargetRaw ? " / Kec. " + kecTargetRaw : ""} (tersedia ${uniqueKels.size} kelurahan, mis: ${avail})`
-            : `Belum ditemukan di ZIP ${zipTarget} (tersedia ${uniqueKels.size} kelurahan, mis: ${avail})`
+            : `Belum ditemukan di ZIP ${zipTarget} (tersedia ${uniqueKels.size} kelurahan, mis: ${avail})`) + zipNote
         };
       }
     }
@@ -1811,7 +1885,7 @@
         else cabangStats[cabKey].belum++;
 
         const zipAwal = String(r.zipcode || "").trim();
-        const zipSeharusnya = String(r.zipcode_seharusnya || r.zipcode || "").trim();
+        const zipSeharusnya = String(resVal.zip_fixed || r.zipcode_seharusnya || r.zipcode || "").trim();
         const subzipAwal = String(r.subzip || "").trim();
         const subzipPengajuan = String(r.subzip_seharusnya || "").trim();
         const kecPengajuan = String(r.kecamatan_seharusnya || r.kecamatan || resVal.auto_kec || "").trim();

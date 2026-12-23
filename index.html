@@ -306,7 +306,7 @@
             Copy Teks Report (WA)
           </button>
           <button onclick="exportExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-2 rounded-lg shadow-sm transition">
-            Download Excel
+            Download Excel (4-Sheet)
           </button>
         </div>
       </div>
@@ -351,6 +351,7 @@
           <div class="flex flex-wrap items-center gap-2">
             <input type="file" id="inputMasterAwal" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleUploadMasterAwal(event)">
             <input type="file" id="inputWilsurUpdate" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleCompareWilsurUpdate(event)">
+            <input type="file" id="inputBackfillWilayah" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleBackfillWilayah(event)">
 
             <button type="button" id="btnUploadMaster" onclick="document.getElementById('inputMasterAwal').click()"
               class="text-xs bg-slate-800 hover:bg-slate-900 text-white font-semibold px-3.5 py-2 rounded-lg transition flex items-center gap-1.5">
@@ -365,6 +366,11 @@
             <button type="button" id="btnCheckMasterDirect" onclick="handleCheckDirectlyFromMaster()"
               class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-lg shadow-sm transition flex items-center gap-1.5">
               <span>3. Cek & Auto-Ceklis dari Master</span>
+            </button>
+
+            <button type="button" id="btnBackfillWilayah" onclick="document.getElementById('inputBackfillWilayah').click()"
+              class="text-xs bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3.5 py-2 rounded-lg shadow-sm transition flex items-center gap-1.5">
+              <span>4. Lengkapi Kec/Kel (by Order)</span>
             </button>
           </div>
         </div>
@@ -541,7 +547,6 @@
         list.map(k => `<option value="${k}" ${k === currentVal ? "selected" : ""}>${k}</option>`).join("");
     }
 
-    // Inisialisasi LOV saat halaman selesai dimuat
     document.addEventListener("DOMContentLoaded", initProvinsiAndKabKota);
 
     // =========================================================================
@@ -554,9 +559,8 @@
     let barChartInstance = null;
     let doughnutChartInstance = null;
     let lastComparisonResults = [];
-    let lastCompareMode = "COMPARE_FILE2"; // "COMPARE_FILE2" atau "CHECK_MASTER"
+    let lastCompareMode = "COMPARE_FILE2";
 
-    // Helper kirim request POST ke Google Apps Script
     async function callGasApi(payloadObj) {
       const response = await fetch(SCRIPT_URL, {
         method: "POST",
@@ -566,90 +570,27 @@
       return await response.json();
     }
 
-    // Helper normalisasi nama kecamatan/kelurahan agar kebal typo spasi & awalan
     function normalizeAreaName(str) {
       return String(str || "")
         .toUpperCase()
-        .replace(/\([^)]*\)/g, " ")
         .replace(/\b(KECAMATAN|KEC|KELURAHAN|KEL|DESA|DS)\b\.?/g, "")
         .replace(/[^A-Z0-9\s]/g, " ")
         .replace(/\s+/g, " ")
         .trim();
     }
 
-    function normTextVal(s) {
-      return String(s || "")
-        .toUpperCase()
-        .replace(/[^A-Z0-9\s]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-    }
-
-    function normKelurahanAlias(s) {
-      const withoutParen = String(s || "").replace(/\([^)]*\)/g, " ");
-      return normTextVal(withoutParen);
-    }
-
-    function padNumVal(n, len = 2) {
-      const s = String(n || "").replace(/\D/g, "");
-      return s ? s.padStart(len, "0") : "";
-    }
-
-    function extractTokensVal(text) {
-      const t = normTextVal(text);
-      const rwMatches = [...t.matchAll(/\bRW\s*0*(\d+)\b/g)].map(m => padNumVal(m[1], 2));
-      const rtMatches = [...t.matchAll(/\bRT\s*0*(\d+)\b/g)].map(m => padNumVal(m[1], 2));
-      const dusunMatches = [...t.matchAll(/\b(?:DUSUN|DSN|DUKUH|DK|LINGKUNGAN|LINGK)\s*0*(\d+)\b/g)].map(m => padNumVal(m[1], 2));
-      let namaDusun = "";
-      const nameM = t.match(/\b(?:DUSUN|DSN|DUKUH|DK|LINGKUNGAN|LINGK)\s*(?:\d+\s+)?([A-Z][A-Z\s]{2,})/);
-      if (nameM && nameM[1]) {
-        namaDusun = nameM[1].replace(/\b(RT|RW|NO|DESA|KELURAHAN|KEL)\b.*$/, "").trim();
-      }
-      return { raw: t, rw: [...new Set(rwMatches)], rt: [...new Set(rtMatches)], dusun: [...new Set(dusunMatches)], namaDusun };
-    }
-
-    function similarityScore(a, b) {
-      if (!a || !b) return 0;
-      if (a === b) return 1;
-      const s1 = a.toUpperCase();
-      const s2 = b.toUpperCase();
-      if (s1.length < 2 || s2.length < 2) return 0;
-      const bigrams = new Map();
-      for (let i = 0; i < s1.length - 1; i++) {
-        const bg = s1.slice(i, i + 2);
-        bigrams.set(bg, (bigrams.get(bg) || 0) + 1);
-      }
-      let hits = 0;
-      for (let i = 0; i < s2.length - 1; i++) {
-        const bg = s2.slice(i, i + 2);
-        const cnt = bigrams.get(bg) || 0;
-        if (cnt > 0) {
-          bigrams.set(bg, cnt - 1);
-          hits++;
-        }
-      }
-      return (2.0 * hits) / ((s1.length - 1) + (s2.length - 1));
-    }
-
-    // Helper validasi Kec & Kel (mendukung beda spasi "INDRA LOKA I" vs "INDRALOKA I")
     function isAreaMatch(order, subzipRow) {
       const targetKec = normalizeAreaName(order.kecamatan_seharusnya || order.kecamatan);
       const targetKel = normalizeAreaName(order.kelurahan_seharusnya || order.kelurahan);
       const rowKec = normalizeAreaName(subzipRow.kecamatan);
       const rowKel = normalizeAreaName(subzipRow.kelurahan);
 
-      const targetKelNoSpace = targetKel.replace(/\s+/g, "");
-      const rowKelNoSpace = rowKel.replace(/\s+/g, "");
-      const targetKecNoSpace = targetKec.replace(/\s+/g, "");
-      const rowKecNoSpace = rowKec.replace(/\s+/g, "");
-
-      const matchKec = !targetKec || !rowKec || rowKec.includes(targetKec) || targetKec.includes(rowKec) || rowKecNoSpace === targetKecNoSpace;
-      const matchKel = !targetKel || !rowKel || rowKel.includes(targetKel) || targetKel.includes(rowKel) || rowKelNoSpace === targetKelNoSpace;
+      const matchKec = !targetKec || !rowKec || rowKec.includes(targetKec) || targetKec.includes(rowKec);
+      const matchKel = !targetKel || !rowKel || rowKel.includes(targetKel) || targetKel.includes(rowKel);
 
       return matchKec && matchKel;
     }
 
-    // Helper pencocokan kata kunci Dusun / RW terhadap deskripsi subzip
     function isDusunRwMatch(orderSubzipTarget, rowDesc) {
       const cleanTarget = String(orderSubzipTarget || "").toUpperCase().trim();
       const cleanDesc = String(rowDesc || "").toUpperCase().trim();
@@ -667,304 +608,6 @@
         });
       }
       return false;
-    }
-
-    // Mesin Validasi Lengkap (Jalur 1 + Jalur 2 + Toleransi Spasi + Fallback Kepala Subzip + Auto-Fix Zipcode)
-    function validateRowAgainstMaster(r, masterByZip) {
-      const zipAwalRaw = String(r.zipcode || "").replace(/^'/, "").replace(/\D/g, "").trim();
-      const zipSeharusnyaRaw = String(r.zipcode_seharusnya || "").replace(/^'/, "").replace(/\D/g, "").trim();
-
-      let zipTarget = zipSeharusnyaRaw;
-      let zipAutoFixed = false;
-      if (!zipSeharusnyaRaw || zipSeharusnyaRaw.length !== 5) {
-        if (zipAwalRaw && zipAwalRaw.length === 5) {
-          zipTarget = zipAwalRaw;
-          zipAutoFixed = true;
-        } else {
-          zipTarget = zipAwalRaw || zipSeharusnyaRaw;
-        }
-      }
-
-      const subzipAwalRaw = String(r.subzip || "").replace(/^'/, "").replace(/\D/g, "").trim();
-      const subzipAwalPadded = subzipAwalRaw ? subzipAwalRaw.padStart(4, "0") : "";
-      const subzipAwalPrefix = subzipAwalPadded.length >= 2 ? subzipAwalPadded.slice(0, 2) : "";
-
-      const kecTargetRaw = String(r.kecamatan_seharusnya || r.kecamatan || "").trim().toUpperCase();
-      const kecTargetClean = normKelurahanAlias(kecTargetRaw);
-      const kelTargetRaw = String(r.kelurahan_seharusnya || r.kelurahan || "").trim().toUpperCase();
-      const kelTarget = normTextVal(kelTargetRaw);
-      const kelTargetClean = normKelurahanAlias(kelTargetRaw);
-      const kelTargetNoSpace = kelTargetClean.replace(/\s+/g, "");
-      const pengajuanRaw = String(r.subzip_seharusnya || "").replace(/^'/, "").trim();
-      const pTok = extractTokensVal(pengajuanRaw);
-
-      const zipNote = zipAutoFixed ? ` [Zip seharusnya '${zipSeharusnyaRaw}' diubah ke Zip awal '${zipTarget}']` : "";
-      const candidatesInZip = masterByZip.get(zipTarget) || [];
-      if (candidatesInZip.length === 0) {
-        return {
-          validasi: "Belum",
-          status_review: "Belum - Kelurahan Tidak Ada di ZIP",
-          subzip_cocok: "",
-          kelurahan_cocok: "",
-          deskripsi_cocok: "",
-          status_existing: "",
-          auto_kec: "",
-          auto_kel: "",
-          zip_fixed: zipTarget,
-          zip_auto_fixed: zipAutoFixed,
-          catatan: `ZIP ${zipTarget || "-"} tidak ditemukan pada referensi wilsur existing` + zipNote
-        };
-      }
-
-      const checkListMatch = (rows) => {
-        const prefixesInKel = new Set(
-          rows.map(m => String(m[1] || "").padStart(4, "0").slice(0, 2)).filter(p => p.length === 2)
-        );
-        const targetNums = [...new Set([...pTok.rw, ...pTok.dusun])];
-
-        // 2a. Cek eksak di deskripsi (RW, DUSUN_NUM, RT, NAMA_EXACT)
-        for (const m of rows) {
-          const desc = String(m[2] || "").trim();
-          const mTok = extractTokensVal(desc);
-          if (pTok.rw.length && mTok.rw.length && pTok.rw.some(x => mTok.rw.includes(x))) {
-            return { row: m, method: "RW" };
-          }
-          if (pTok.dusun.length && mTok.dusun.length && pTok.dusun.some(x => mTok.dusun.includes(x))) {
-            return { row: m, method: "DUSUN_NUM" };
-          }
-          if (pTok.rt.length && mTok.rt.length && pTok.rt.some(x => mTok.rt.includes(x))) {
-            return { row: m, method: "RT" };
-          }
-          if (pTok.namaDusun && pTok.namaDusun.length >= 4 && mTok.raw.includes(pTok.namaDusun)) {
-            return { row: m, method: "NAMA_EXACT" };
-          }
-        }
-
-        // 2b. Cek berdasarkan kode subzip prefix kelurahan (mis. start 0301 -> cek apakah 0306 sudah ada untuk RW 06)
-        if (targetNums.length > 0 && prefixesInKel.size > 0) {
-          for (const pref of prefixesInKel) {
-            for (const numYY of targetNums) {
-              const expectedSubzip = `${pref}${numYY}`;
-              const hitByCode = rows.find(m => String(m[1] || "").padStart(4, "0") === expectedSubzip);
-              if (hitByCode) {
-                return { row: hitByCode, method: `SUBZIP_KODE(${expectedSubzip})` };
-              }
-            }
-          }
-        }
-
-        // 2c. Cek fuzzy nama dusun
-        if (pTok.namaDusun && pTok.namaDusun.length >= 4) {
-          let best = null;
-          let bestScore = 0;
-          for (const m of rows) {
-            const mTok = extractTokensVal(m[2] || "");
-            if (mTok.namaDusun) {
-              const sc = similarityScore(pTok.namaDusun, mTok.namaDusun);
-              if (sc > bestScore) { bestScore = sc; best = m; }
-            }
-          }
-          if (best && bestScore >= 0.80) {
-            return { row: best, method: `NAMA_FUZZY(${bestScore.toFixed(2)})` };
-          }
-        }
-        return null;
-      };
-
-      // JALUR 2: KECAMATAN & KELURAHAN KOSONG -> KUNCI KEPALA SUBZIP AWAL + AUTO-FILL
-      if (!kelTargetClean && !kecTargetClean && subzipAwalPrefix) {
-        const prefixRows = candidatesInZip.filter(
-          m => String(m[1] || "").padStart(4, "0").slice(0, 2) === subzipAwalPrefix
-        );
-
-        if (prefixRows.length > 0) {
-          const refRow = prefixRows[0];
-          const autoKec = String(refRow[5] || "").trim();
-          const autoKel = String(refRow[6] || "").trim();
-
-          const hit = checkListMatch(prefixRows);
-          if (hit) {
-            const isFuzzy = hit.method.startsWith("NAMA_FUZZY");
-            return {
-              validasi: "Sudah",
-              status_review: isFuzzy ? "Sudah - Perlu Cek Manual (Ejaan/Parsial)" : "Sudah - Sesuai Kelurahan",
-              subzip_cocok: String(hit.row[1] || "").padStart(4, "0"),
-              kelurahan_cocok: String(hit.row[6] || autoKel),
-              deskripsi_cocok: String(hit.row[2] || ""),
-              status_existing: "AC",
-              auto_kec: String(hit.row[5] || autoKec),
-              auto_kel: String(hit.row[6] || autoKel),
-              zip_fixed: zipTarget,
-              zip_auto_fixed: zipAutoFixed,
-              catatan: `Auto-fill Kec/Kel dari kepala subzip ${subzipAwalPrefix}xx. Cocok via ${hit.method}${zipNote}`
-            };
-          } else {
-            const samples = prefixRows.slice(0, 4).map(m => `${String(m[1] || "").padStart(4, "0")} (${String(m[2] || "").split("-").pop().trim()})`).join(", ");
-            const extra = prefixRows.length > 4 ? `, ... (total ${prefixRows.length} subzip)` : "";
-            return {
-              validasi: "Belum",
-              status_review: "Belum - Tidak Ditemukan di Kelurahan",
-              subzip_cocok: "",
-              kelurahan_cocok: "",
-              deskripsi_cocok: "",
-              status_existing: "",
-              auto_kec: autoKec,
-              auto_kel: autoKel,
-              zip_fixed: zipTarget,
-              zip_auto_fixed: zipAutoFixed,
-              catatan: `Auto-fill Kec/Kel dari kepala subzip ${subzipAwalPrefix}xx (${autoKel}). Existing: ${samples}${extra}${zipNote}`
-            };
-          }
-        }
-      }
-
-      // JALUR 1: KECAMATAN / KELURAHAN SUDAH ADA (TERMASUK BEDA SPASI "INDRA LOKA I" vs "INDRALOKA I")
-      let pool = candidatesInZip;
-      if (kecTargetClean) {
-        const inKec = candidatesInZip.filter(m => {
-          const mKecClean = normKelurahanAlias(m[5] || "");
-          return mKecClean === kecTargetClean || (mKecClean && similarityScore(mKecClean, kecTargetClean) >= 0.85);
-        });
-        if (inKec.length > 0) {
-          pool = inKec;
-        }
-      }
-
-      const exactKelRows = [];
-      const fuzzyKelRows = [];
-      const uniqueKels = new Set();
-
-      for (const m of pool) {
-        const mKelRaw = String(m[6] || "");
-        const mKel = normTextVal(mKelRaw);
-        const mKelClean = normKelurahanAlias(mKelRaw);
-        const mKelNoSpace = mKelClean.replace(/\s+/g, "");
-        if (mKelClean) uniqueKels.add(mKelClean);
-
-        if (kelTargetClean && (mKelClean === kelTargetClean || mKel === kelTarget || mKelNoSpace === kelTargetNoSpace)) {
-          exactKelRows.push(m);
-        } else if (kelTargetClean && similarityScore(mKelClean, kelTargetClean) >= 0.80) {
-          fuzzyKelRows.push(m);
-        }
-      }
-
-      if (exactKelRows.length > 0) {
-        const hit = checkListMatch(exactKelRows);
-        if (hit) {
-          const isFuzzy = hit.method.startsWith("NAMA_FUZZY");
-          return {
-            validasi: "Sudah",
-            status_review: isFuzzy ? "Sudah - Perlu Cek Manual (Ejaan/Parsial)" : "Sudah - Sesuai Kelurahan",
-            subzip_cocok: String(hit.row[1] || "").padStart(4, "0"),
-            kelurahan_cocok: String(hit.row[6] || ""),
-            deskripsi_cocok: String(hit.row[2] || ""),
-            status_existing: "AC",
-            auto_kec: String(hit.row[5] || ""),
-            auto_kel: String(hit.row[6] || ""),
-            zip_fixed: zipTarget,
-            zip_auto_fixed: zipAutoFixed,
-            catatan: `Cocok via ${hit.method} (exact/spasi kelurahan)${zipNote}`
-          };
-        }
-      }
-
-      if (fuzzyKelRows.length > 0) {
-        const hit = checkListMatch(fuzzyKelRows);
-        if (hit) {
-          return {
-            validasi: "Sudah",
-            status_review: "Sudah - Perlu Cek Manual (Ejaan/Parsial)",
-            subzip_cocok: String(hit.row[1] || "").padStart(4, "0"),
-            kelurahan_cocok: String(hit.row[6] || ""),
-            deskripsi_cocok: String(hit.row[2] || ""),
-            status_existing: "AC",
-            auto_kec: String(hit.row[5] || ""),
-            auto_kel: String(hit.row[6] || ""),
-            zip_fixed: zipTarget,
-            zip_auto_fixed: zipAutoFixed,
-            catatan: `Cocok via ${hit.method} (fuzzy kelurahan ${hit.row[6]})${zipNote}`
-          };
-        }
-      }
-
-      // Fallback: jika nama kelurahan TIDAK ADA di wilsur existing, cek dari KODE SUBZIP (kepala 2 digit subzip awal)
-      if (exactKelRows.length === 0 && fuzzyKelRows.length === 0 && subzipAwalPrefix) {
-        const prefixRows = candidatesInZip.filter(
-          m => String(m[1] || "").padStart(4, "0").slice(0, 2) === subzipAwalPrefix
-        );
-        if (prefixRows.length > 0) {
-          const refRow = prefixRows[0];
-          const autoKec = String(refRow[5] || "").trim();
-          const autoKel = String(refRow[6] || "").trim();
-          const hit = checkListMatch(prefixRows);
-          if (hit) {
-            return {
-              validasi: "Sudah",
-              status_review: "Sudah - Perlu Cek Manual (Ejaan/Parsial)",
-              subzip_cocok: String(hit.row[1] || "").padStart(4, "0"),
-              kelurahan_cocok: String(hit.row[6] || autoKel),
-              deskripsi_cocok: String(hit.row[2] || ""),
-              status_existing: "AC",
-              auto_kec: String(hit.row[5] || autoKec),
-              auto_kel: String(hit.row[6] || autoKel),
-              zip_fixed: zipTarget,
-              zip_auto_fixed: zipAutoFixed,
-              catatan: `Kelurahan '${kelTargetRaw}' tidak ada di ZIP ${zipTarget}; dicek dari kepala subzip ${subzipAwalPrefix}xx (${autoKel}). Cocok via ${hit.method}${zipNote}`
-            };
-          } else {
-            const samples = prefixRows.slice(0, 4).map(m => `${String(m[1] || "").padStart(4, "0")} (${String(m[2] || "").split("-").pop().trim()})`).join(", ");
-            const extra = prefixRows.length > 4 ? `, ... (total ${prefixRows.length} subzip)` : "";
-            return {
-              validasi: "Belum",
-              status_review: "Belum - Tidak Ditemukan di Kelurahan",
-              subzip_cocok: "",
-              kelurahan_cocok: "",
-              deskripsi_cocok: "",
-              status_existing: "",
-              auto_kec: autoKec,
-              auto_kel: autoKel,
-              zip_fixed: zipTarget,
-              zip_auto_fixed: zipAutoFixed,
-              catatan: `Kelurahan '${kelTargetRaw}' tidak ada di ZIP ${zipTarget}; dicek dari kepala subzip ${subzipAwalPrefix}xx (${autoKel}). Existing: ${samples}${extra}${zipNote}`
-            };
-          }
-        }
-      }
-
-      if (exactKelRows.length > 0) {
-        const samples = exactKelRows.slice(0, 4).map(m => String(m[2] || "").split("-").pop().trim()).join(", ");
-        const extra = exactKelRows.length > 4 ? `, ... (total ${exactKelRows.length} subzip)` : "";
-        return {
-          validasi: "Belum",
-          status_review: "Belum - Tidak Ditemukan di Kelurahan",
-          subzip_cocok: "",
-          kelurahan_cocok: "",
-          deskripsi_cocok: "",
-          status_existing: "",
-          auto_kec: "",
-          auto_kel: "",
-          zip_fixed: zipTarget,
-          zip_auto_fixed: zipAutoFixed,
-          catatan: `Belum ada di ${kelTargetRaw}. Existing: ${samples}${extra}${zipNote}`
-        };
-      } else {
-        const avail = [...uniqueKels].slice(0, 4).join(", ");
-        return {
-          validasi: "Belum",
-          status_review: "Belum - Kelurahan Tidak Ada di ZIP",
-          subzip_cocok: "",
-          kelurahan_cocok: "",
-          deskripsi_cocok: "",
-          status_existing: "",
-          auto_kec: "",
-          auto_kel: "",
-          zip_fixed: zipTarget,
-          zip_auto_fixed: zipAutoFixed,
-          catatan: (kelTargetRaw
-            ? `Kelurahan '${kelTargetRaw}' tidak ditemukan di ZIP ${zipTarget}${kecTargetRaw ? " / Kec. " + kecTargetRaw : ""} (tersedia ${uniqueKels.size} kelurahan, mis: ${avail})`
-            : `Belum ditemukan di ZIP ${zipTarget} (tersedia ${uniqueKels.size} kelurahan, mis: ${avail})`) + zipNote
-        };
-      }
     }
 
     // =========================================================================
@@ -1250,7 +893,7 @@
     }
 
     function setActionButtonsDisabled(disabled) {
-      ["btnUploadMaster", "btnCompareUpdate", "btnCheckMasterDirect"].forEach(id => {
+      ["btnUploadMaster", "btnCompareUpdate", "btnCheckMasterDirect", "btnBackfillWilayah"].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.disabled = disabled;
       });
@@ -1305,7 +948,6 @@
       });
     }
 
-    // STEP A: Upload File 1 (Master Awal)
     async function handleUploadMasterAwal(event) {
       const file = event.target.files[0];
       event.target.value = "";
@@ -1355,7 +997,6 @@
       }
     }
 
-    // STEP B (OPSI 1): Upload File 2 -> Bandingkan -> Validasi 3 Lapis (Zip + Kec + Kel) -> Auto Append -> Auto Checklist
     async function handleCompareWilsurUpdate(event) {
       const file = event.target.files[0];
       event.target.value = "";
@@ -1474,7 +1115,6 @@
           }
         }
 
-        // AUTO-CHECKLIST hanya jika Zipcode ada penambahan baru DAN Kec/Kel cocok (atau kosong pada data lama)
         const ordersToAutoCheck = [];
         const seenRowIndexes = new Set();
 
@@ -1536,7 +1176,6 @@
       }
     }
 
-    // STEP C (OPSI 2): Cek & Auto-Ceklis Langsung dari Master Wilsur di Spreadsheet (Tanpa File 1)
     async function handleCheckDirectlyFromMaster() {
       const adminPin = sessionStorage.getItem(SESSION_ADMIN_PIN_KEY);
       if (!adminPin) return openReportAuth();
@@ -1620,7 +1259,6 @@
         results.sort((a, b) => b.addedSubzips.length - a.addedSubzips.length);
         lastComparisonResults = results;
 
-        // Auto-ceklis order yang cocok di Master dan belum dicentang
         const ordersToAutoCheck = [];
         const seenRowIndexes = new Set();
 
@@ -1943,14 +1581,9 @@
 
       document.getElementById("totalCount").textContent = filtered.length;
 
-      const masterByZip = buildMasterByZipMap(window.masterWilsurCache || []);
-
       const grouped = {};
       filtered.forEach(item => {
-        const view = getEffectiveRecordView(item, masterByZip);
-        const zipTarget = view.zipFixed;
-        const kecDisplay = view.kecFixed || "-";
-        const kelDisplay = view.kelFixed || "-";
+        const zipTarget = item.zipcode_seharusnya || item.zipcode;
         const key = item.id_cabang;
         if (!grouped[key]) {
           grouped[key] = {
@@ -1966,11 +1599,11 @@
 
         if (!item.loncat_cabang) {
           grouped[key].internalCount += 1;
-          const detailKey = `${item.zipcode}|${zipTarget}|${item.subzip_seharusnya}|${kecDisplay}|${kelDisplay}`;
+          const detailKey = `${item.zipcode}|${zipTarget}|${item.subzip_seharusnya}|${item.kecamatan_seharusnya || item.kecamatan || "-"}|${item.kelurahan_seharusnya || item.kelurahan || "-"}`;
           grouped[key].internalDetails[detailKey] = (grouped[key].internalDetails[detailKey] || 0) + 1;
         } else {
           grouped[key].crossCount += 1;
-          const crossKey = `${item.zipcode}|${zipTarget}|${item.subzip}|${item.subzip_seharusnya}|${item.cabang_pemilik_seharusnya}|${kecDisplay}|${kelDisplay}`;
+          const crossKey = `${item.zipcode}|${zipTarget}|${item.subzip}|${item.subzip_seharusnya}|${item.cabang_pemilik_seharusnya}|${item.kecamatan_seharusnya || item.kecamatan || "-"}|${item.kelurahan_seharusnya || item.kelurahan || "-"}`;
           grouped[key].crossDetails[crossKey] = (grouped[key].crossDetails[crossKey] || 0) + 1;
         }
       });
@@ -2037,11 +1670,10 @@
 
       const tbody = document.getElementById("rawTableBody");
       tbody.innerHTML = [...filtered].reverse().map(r => {
-        const view = getEffectiveRecordView(r, masterByZip);
-        const zipTarget = view.zipFixed;
-        const isAdded = view.isAdded;
+        const zipTarget = r.zipcode_seharusnya || r.zipcode;
+        const isAdded = Boolean(r.sudah_ditambahkan);
         const areaExisting = [r.provinsi, r.kab_kota, r.kecamatan, r.kelurahan].filter(Boolean).join(" / ") || "-";
-        const areaTarget = [r.provinsi_seharusnya, r.kab_kota_seharusnya, view.kecFixed, view.kelFixed].filter(Boolean).join(" / ") || "-";
+        const areaTarget = [r.provinsi_seharusnya, r.kab_kota_seharusnya, r.kecamatan_seharusnya, r.kelurahan_seharusnya].filter(Boolean).join(" / ") || "-";
 
         return `
         <tr class="hover:bg-slate-50 ${isAdded ? "bg-emerald-50/30" : ""}">
@@ -2084,18 +1716,16 @@
     function copySummaryText() {
       if (allRecords.length === 0) return alert("Belum ada data untuk disalin.");
 
-      const masterByZip = buildMasterByZipMap(window.masterWilsurCache || []);
       const grouped = {};
       allRecords.forEach(item => {
-        const view = getEffectiveRecordView(item, masterByZip);
-        const zipTarget = view.zipFixed;
+        const zipTarget = item.zipcode_seharusnya || item.zipcode;
         const key = item.id_cabang;
         if (!grouped[key]) {
           grouped[key] = { id_cabang: item.id_cabang, total: 0, lines: [] };
         }
         grouped[key].total += 1;
-        const statusMark = view.isAdded ? "✅ Sudah Ditambahkan" : "⏳ Belum Ditambahkan";
-        const kecKel = `${view.kecFixed || "-"} / ${view.kelFixed || "-"}`;
+        const statusMark = item.sudah_ditambahkan ? "✅ Sudah Ditambahkan" : "⏳ Belum Ditambahkan";
+        const kecKel = `${item.kecamatan_seharusnya || item.kecamatan || "-"} / ${item.kelurahan_seharusnya || item.kelurahan || "-"}`;
         if (!item.loncat_cabang) {
           grouped[key].lines.push(`- [PENAMBAHAN WILAYAH SURVEY] Zipcode seharusnya ${zipTarget} (awal: ${item.zipcode}) [${kecKel}] dengan No. Dusun / No. RW seharusnya ${item.subzip_seharusnya} (Order: ${item.nomor_order}) [${statusMark}]`);
         } else {
@@ -2113,49 +1743,460 @@
       });
     }
 
-    // Helper bersama untuk memastikan Tampilan Report di Layar, Copy Teks WA, dan Export Excel
-    // 100% konsisten memakai hasil Auto-Fix Zipcode, Auto-Fill Kec/Kel, Toleransi Spasi, & Fallback Subzip.
-    function buildMasterByZipMap(masterRows) {
-      const masterByZip = new Map();
-      for (const m of (masterRows || [])) {
-        const z = String(m[0] || "").replace(/^'/, "").replace(/\D/g, "").trim();
-        if (!z) continue;
-        if (!masterByZip.has(z)) masterByZip.set(z, []);
-        masterByZip.get(z).push(m);
+    // =========================================================================
+    // 4B. LENGKAPI KECAMATAN & KELURAHAN DATA LAMA BERDASARKAN NOMOR ORDER
+    // =========================================================================
+    async function handleBackfillWilayah(event) {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (!file) return;
+
+      const adminPin = sessionStorage.getItem(SESSION_ADMIN_PIN_KEY);
+      if (!adminPin) return openReportAuth();
+
+      const btn = document.getElementById("btnBackfillWilayah");
+      if (btn) btn.disabled = true;
+
+      try {
+        setWilsurProgress(true, "Membaca file pelengkap Kecamatan & Kelurahan...", 20);
+        const data = new Uint8Array(await file.arrayBuffer());
+        const wb = XLSX.read(data, { type: "array" });
+
+        const sheetName = wb.SheetNames.find(n => n.toLowerCase().includes("hasil")) || wb.SheetNames[0];
+        const raw = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: "", raw: false });
+
+        const updates = raw.map(row => {
+          const c = {};
+          Object.keys(row).forEach(k => c[k.trim().toUpperCase()] = String(row[k] ?? "").trim());
+          return {
+            nomor_order: c["NOMOR ORDER"] || c["NO ORDER"] || "",
+            kecamatan: c["KECAMATAN"] || c["KECAMATAN SEHARUSNYA"] || "",
+            kelurahan: c["KELURAHAN"] || c["KELURAHAN SEHARUSNYA"] || "",
+            provinsi: c["PROVINSI"] || c["PROVINSI SEHARUSNYA"] || "",
+            kab_kota: c["KAB/KOTA"] || c["KABUPATEN/KOTA"] || ""
+          };
+        }).filter(u => u.nomor_order && (u.kecamatan || u.kelurahan));
+
+        if (updates.length === 0) {
+          setWilsurProgress(false);
+          return alert("Tidak ditemukan baris dengan kolom 'Nomor Order' + 'Kecamatan/Kelurahan' di file tersebut.");
+        }
+
+        setWilsurProgress(true, `Mengirim ${updates.length} data wilayah ke Google Spreadsheet...`, 65);
+        const res = await callGasApi({
+          action: "backfill_wilayah",
+          pin: adminPin,
+          updates
+        });
+
+        if (res.status === "success") {
+          setWilsurProgress(true, `Selesai! ${res.updated} baris di Spreadsheet berhasil dilengkapi.`, 100);
+          await refreshReportData();
+          setTimeout(() => setWilsurProgress(false), 4000);
+        } else {
+          throw new Error(res.message || "Gagal update data wilayah.");
+        }
+      } catch (err) {
+        alert("Gagal melengkapi wilayah: " + err.message);
+        setWilsurProgress(false);
+      } finally {
+        if (btn) btn.disabled = false;
       }
-      return masterByZip;
     }
 
-    function getEffectiveRecordView(r, masterByZip) {
-      const hasMaster = masterByZip && masterByZip.size > 0;
-      const resVal = hasMaster
-        ? validateRowAgainstMaster(r, masterByZip)
-        : null;
+    // =========================================================================
+    // MESIN VALIDASI 4-LAPIS (SAMA PERSIS DENGAN UI LAMA REPORT BARU)
+    // =========================================================================
+    function normTextVal(s) {
+      return String(s || "")
+        .toUpperCase()
+        .replace(/[^A-Z0-9\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
 
-      const zipAwal = String(r.zipcode || "").replace(/^'/, "").replace(/\D/g, "").trim();
+    function normKelurahanAlias(s) {
+      const withoutParen = String(s || "").replace(/\([^)]*\)/g, " ");
+      return normTextVal(withoutParen);
+    }
+
+    function padNumVal(n, len = 2) {
+      const s = String(n || "").replace(/\D/g, "");
+      return s ? s.padStart(len, "0") : "";
+    }
+
+    function extractTokensVal(text) {
+      const t = normTextVal(text);
+      const rwMatches = [...t.matchAll(/\bRW\s*0*(\d+)\b/g)].map(m => padNumVal(m[1], 2));
+      const rtMatches = [...t.matchAll(/\bRT\s*0*(\d+)\b/g)].map(m => padNumVal(m[1], 2));
+      const dusunMatches = [...t.matchAll(/\b(?:DUSUN|DSN|DUKUH|DK|LINGKUNGAN|LINGK)\s*0*(\d+)\b/g)].map(m => padNumVal(m[1], 2));
+      let namaDusun = "";
+      const nameM = t.match(/\b(?:DUSUN|DSN|DUKUH|DK|LINGKUNGAN|LINGK)\s*(?:\d+\s+)?([A-Z][A-Z\s]{2,})/);
+      if (nameM && nameM[1]) {
+        namaDusun = nameM[1].replace(/\b(RT|RW|NO|DESA|KELURAHAN|KEL)\b.*$/, "").trim();
+      }
+      return { raw: t, rw: [...new Set(rwMatches)], rt: [...new Set(rtMatches)], dusun: [...new Set(dusunMatches)], namaDusun };
+    }
+
+    function similarityScore(a, b) {
+      if (!a || !b) return 0;
+      if (a === b) return 1;
+      const s1 = a.toUpperCase();
+      const s2 = b.toUpperCase();
+      if (s1.length < 2 || s2.length < 2) return 0;
+      const bigrams = new Map();
+      for (let i = 0; i < s1.length - 1; i++) {
+        const bg = s1.slice(i, i + 2);
+        bigrams.set(bg, (bigrams.get(bg) || 0) + 1);
+      }
+      let hits = 0;
+      for (let i = 0; i < s2.length - 1; i++) {
+        const bg = s2.slice(i, i + 2);
+        const cnt = bigrams.get(bg) || 0;
+        if (cnt > 0) {
+          bigrams.set(bg, cnt - 1);
+          hits++;
+        }
+      }
+      return (2.0 * hits) / ((s1.length - 1) + (s2.length - 1));
+    }
+
+    function validateRowAgainstMaster(r, masterByZip) {
+      const zipAwalRaw = String(r.zipcode || "").replace(/^'/, "").replace(/\D/g, "").trim();
       const zipSeharusnyaRaw = String(r.zipcode_seharusnya || "").replace(/^'/, "").replace(/\D/g, "").trim();
-      const zipAutoFixedFallback = (!zipSeharusnyaRaw || zipSeharusnyaRaw.length !== 5) && zipAwal.length === 5;
-      const zipFixed = resVal
-        ? String(resVal.zip_fixed || zipSeharusnyaRaw || zipAwal).trim()
-        : (zipAutoFixedFallback ? zipAwal : (zipSeharusnyaRaw || zipAwal));
-      const zipAutoFixed = resVal ? Boolean(resVal.zip_auto_fixed) : zipAutoFixedFallback;
 
-      const kecFixed = String(r.kecamatan_seharusnya || r.kecamatan || (resVal && resVal.auto_kec) || "").trim();
-      const kelFixed = String(r.kelurahan_seharusnya || r.kelurahan || (resVal && resVal.auto_kel) || "").trim();
-      const isAdded = (resVal && resVal.validasi === "Sudah") || Boolean(r.sudah_ditambahkan);
+      let zipTarget = zipSeharusnyaRaw;
+      let zipAutoFixed = false;
+      if (!zipSeharusnyaRaw || zipSeharusnyaRaw.length !== 5) {
+        if (zipAwalRaw && zipAwalRaw.length === 5) {
+          zipTarget = zipAwalRaw;
+          zipAutoFixed = true;
+        } else {
+          zipTarget = zipAwalRaw || zipSeharusnyaRaw;
+        }
+      }
 
-      return {
-        zipFixed,
-        zipAutoFixed,
-        kecFixed,
-        kelFixed,
-        isAdded,
-        resVal
+      const subzipAwalRaw = String(r.subzip || "").replace(/^'/, "").replace(/\D/g, "").trim();
+      const subzipAwalPadded = subzipAwalRaw ? subzipAwalRaw.padStart(4, "0") : "";
+      const subzipAwalPrefix = subzipAwalPadded.length >= 2 ? subzipAwalPadded.slice(0, 2) : "";
+
+      const kecTargetRaw = String(r.kecamatan_seharusnya || r.kecamatan || "").trim().toUpperCase();
+      const kecTargetClean = normKelurahanAlias(kecTargetRaw);
+      const kelTargetRaw = String(r.kelurahan_seharusnya || r.kelurahan || "").trim().toUpperCase();
+      const kelTarget = normTextVal(kelTargetRaw);
+      const kelTargetClean = normKelurahanAlias(kelTargetRaw);
+      const kelTargetNoSpace = kelTargetClean.replace(/\s+/g, "");
+      const pengajuanRaw = String(r.subzip_seharusnya || "").replace(/^'/, "").trim();
+      const pTok = extractTokensVal(pengajuanRaw);
+
+      const candidatesInZip = masterByZip.get(zipTarget) || [];
+      if (candidatesInZip.length === 0) {
+        return {
+          validasi: "Belum",
+          status_review: "Belum - Kelurahan Tidak Ada di ZIP",
+          subzip_cocok: "",
+          kelurahan_cocok: "",
+          deskripsi_cocok: "",
+          status_existing: "",
+          auto_kec: "",
+          auto_kel: "",
+          zip_fixed: zipTarget,
+          zip_auto_fixed: zipAutoFixed,
+          catatan: `ZIP ${zipTarget || "-"} tidak ditemukan pada referensi wilsur existing` + (zipAutoFixed ? ` (Zipcode seharusnya '${zipSeharusnyaRaw}' diganti ke Zipcode awal '${zipTarget}')` : "")
+        };
+      }
+
+      const checkListMatch = (rows) => {
+        const prefixesInKel = new Set(
+          rows.map(m => String(m[1] || "").padStart(4, "0").slice(0, 2)).filter(p => p.length === 2)
+        );
+        const targetNums = [...new Set([...pTok.rw, ...pTok.dusun])];
+
+        for (const m of rows) {
+          const desc = String(m[2] || "").trim();
+          const mTok = extractTokensVal(desc);
+          if (pTok.rw.length && mTok.rw.length && pTok.rw.some(x => mTok.rw.includes(x))) {
+            return { row: m, method: "RW" };
+          }
+          if (pTok.dusun.length && mTok.dusun.length && pTok.dusun.some(x => mTok.dusun.includes(x))) {
+            return { row: m, method: "DUSUN_NUM" };
+          }
+          if (pTok.rt.length && mTok.rt.length && pTok.rt.some(x => mTok.rt.includes(x))) {
+            return { row: m, method: "RT" };
+          }
+          if (pTok.namaDusun && pTok.namaDusun.length >= 4 && mTok.raw.includes(pTok.namaDusun)) {
+            return { row: m, method: "NAMA_EXACT" };
+          }
+        }
+
+        if (targetNums.length > 0 && prefixesInKel.size > 0) {
+          for (const pref of prefixesInKel) {
+            for (const numYY of targetNums) {
+              const expectedSubzip = `${pref}${numYY}`;
+              const hitByCode = rows.find(m => String(m[1] || "").padStart(4, "0") === expectedSubzip);
+              if (hitByCode) {
+                return { row: hitByCode, method: `SUBZIP_KODE(${expectedSubzip})` };
+              }
+            }
+          }
+        }
+
+        if (pTok.namaDusun && pTok.namaDusun.length >= 4) {
+          let best = null;
+          let bestScore = 0;
+          for (const m of rows) {
+            const mTok = extractTokensVal(m[2] || "");
+            if (mTok.namaDusun) {
+              const sc = similarityScore(pTok.namaDusun, mTok.namaDusun);
+              if (sc > bestScore) { bestScore = sc; best = m; }
+            }
+          }
+          if (best && bestScore >= 0.80) {
+            return { row: best, method: `NAMA_FUZZY(${bestScore.toFixed(2)})` };
+          }
+        }
+        return null;
       };
+
+      const zipNote = zipAutoFixed ? ` [Zip seharusnya '${zipSeharusnyaRaw}' diubah ke Zip awal '${zipTarget}']` : "";
+
+      if (!kelTargetClean && !kecTargetClean && subzipAwalPrefix) {
+        const prefixRows = candidatesInZip.filter(
+          m => String(m[1] || "").padStart(4, "0").slice(0, 2) === subzipAwalPrefix
+        );
+
+        if (prefixRows.length > 0) {
+          const refRow = prefixRows[0];
+          const autoKec = String(refRow[5] || "").trim();
+          const autoKel = String(refRow[6] || "").trim();
+
+          const hit = checkListMatch(prefixRows);
+          if (hit) {
+            const isFuzzy = hit.method.startsWith("NAMA_FUZZY");
+            return {
+              validasi: "Sudah",
+              status_review: isFuzzy ? "Sudah - Perlu Cek Manual (Ejaan/Parsial)" : "Sudah - Sesuai Kelurahan",
+              subzip_cocok: String(hit.row[1] || "").padStart(4, "0"),
+              kelurahan_cocok: String(hit.row[6] || autoKel),
+              deskripsi_cocok: String(hit.row[2] || ""),
+              status_existing: "AC",
+              auto_kec: String(hit.row[5] || autoKec),
+              auto_kel: String(hit.row[6] || autoKel),
+              zip_fixed: zipTarget,
+              zip_auto_fixed: zipAutoFixed,
+              catatan: `Auto-fill Kec/Kel dari kepala subzip ${subzipAwalPrefix}xx. Cocok via ${hit.method}${zipNote}`
+            };
+          } else {
+            const samples = prefixRows.slice(0, 4).map(m => `${String(m[1] || "").padStart(4, "0")} (${String(m[2] || "").split("-").pop().trim()})`).join(", ");
+            const extra = prefixRows.length > 4 ? `, ... (total ${prefixRows.length} subzip)` : "";
+            return {
+              validasi: "Belum",
+              status_review: "Belum - Tidak Ditemukan di Kelurahan",
+              subzip_cocok: "",
+              kelurahan_cocok: "",
+              deskripsi_cocok: "",
+              status_existing: "",
+              auto_kec: autoKec,
+              auto_kel: autoKel,
+              zip_fixed: zipTarget,
+              zip_auto_fixed: zipAutoFixed,
+              catatan: `Auto-fill Kec/Kel dari kepala subzip ${subzipAwalPrefix}xx (${autoKel}). Existing: ${samples}${extra}${zipNote}`
+            };
+          }
+        }
+      }
+
+      let pool = candidatesInZip;
+      if (kecTargetClean) {
+        const inKec = candidatesInZip.filter(m => {
+          const mKecClean = normKelurahanAlias(m[5] || "");
+          return mKecClean === kecTargetClean || (mKecClean && similarityScore(mKecClean, kecTargetClean) >= 0.85);
+        });
+        if (inKec.length > 0) {
+          pool = inKec;
+        }
+      }
+
+      const exactKelRows = [];
+      const fuzzyKelRows = [];
+      const uniqueKels = new Set();
+
+      for (const m of pool) {
+        const mKelRaw = String(m[6] || "");
+        const mKel = normTextVal(mKelRaw);
+        const mKelClean = normKelurahanAlias(mKelRaw);
+        const mKelNoSpace = mKelClean.replace(/\s+/g, "");
+        if (mKelClean) uniqueKels.add(mKelClean);
+
+        if (kelTargetClean && (mKelClean === kelTargetClean || mKel === kelTarget || mKelNoSpace === kelTargetNoSpace)) {
+          exactKelRows.push(m);
+        } else if (kelTargetClean && similarityScore(mKelClean, kelTargetClean) >= 0.80) {
+          fuzzyKelRows.push(m);
+        }
+      }
+
+      if (exactKelRows.length > 0) {
+        const hit = checkListMatch(exactKelRows);
+        if (hit) {
+          const isFuzzy = hit.method.startsWith("NAMA_FUZZY");
+          return {
+            validasi: "Sudah",
+            status_review: isFuzzy ? "Sudah - Perlu Cek Manual (Ejaan/Parsial)" : "Sudah - Sesuai Kelurahan",
+            subzip_cocok: String(hit.row[1] || "").padStart(4, "0"),
+            kelurahan_cocok: String(hit.row[6] || ""),
+            deskripsi_cocok: String(hit.row[2] || ""),
+            status_existing: "AC",
+            auto_kec: String(hit.row[5] || ""),
+            auto_kel: String(hit.row[6] || ""),
+            zip_fixed: zipTarget,
+            zip_auto_fixed: zipAutoFixed,
+            catatan: `Cocok via ${hit.method} (exact/spasi kelurahan)${zipNote}`
+          };
+        }
+      }
+
+      if (fuzzyKelRows.length > 0) {
+        const hit = checkListMatch(fuzzyKelRows);
+        if (hit) {
+          return {
+            validasi: "Sudah",
+            status_review: "Sudah - Perlu Cek Manual (Ejaan/Parsial)",
+            subzip_cocok: String(hit.row[1] || "").padStart(4, "0"),
+            kelurahan_cocok: String(hit.row[6] || ""),
+            deskripsi_cocok: String(hit.row[2] || ""),
+            status_existing: "AC",
+            auto_kec: String(hit.row[5] || ""),
+            auto_kel: String(hit.row[6] || ""),
+            zip_fixed: zipTarget,
+            zip_auto_fixed: zipAutoFixed,
+            catatan: `Cocok via ${hit.method} (fuzzy kelurahan ${hit.row[6]})${zipNote}`
+          };
+        }
+      }
+
+      if (exactKelRows.length === 0 && fuzzyKelRows.length === 0 && subzipAwalPrefix) {
+        const prefixRows = candidatesInZip.filter(
+          m => String(m[1] || "").padStart(4, "0").slice(0, 2) === subzipAwalPrefix
+        );
+        if (prefixRows.length > 0) {
+          const refRow = prefixRows[0];
+          const autoKec = String(refRow[5] || "").trim();
+          const autoKel = String(refRow[6] || "").trim();
+          const hit = checkListMatch(prefixRows);
+          if (hit) {
+            return {
+              validasi: "Sudah",
+              status_review: "Sudah - Perlu Cek Manual (Ejaan/Parsial)",
+              subzip_cocok: String(hit.row[1] || "").padStart(4, "0"),
+              kelurahan_cocok: String(hit.row[6] || autoKel),
+              deskripsi_cocok: String(hit.row[2] || ""),
+              status_existing: "AC",
+              auto_kec: String(hit.row[5] || autoKec),
+              auto_kel: String(hit.row[6] || autoKel),
+              zip_fixed: zipTarget,
+              zip_auto_fixed: zipAutoFixed,
+              catatan: `Kelurahan '${kelTargetRaw}' tidak ada di ZIP ${zipTarget}; dicek dari kepala subzip ${subzipAwalPrefix}xx (${autoKel}). Cocok via ${hit.method}${zipNote}`
+            };
+          } else {
+            const samples = prefixRows.slice(0, 4).map(m => `${String(m[1] || "").padStart(4, "0")} (${String(m[2] || "").split("-").pop().trim()})`).join(", ");
+            const extra = prefixRows.length > 4 ? `, ... (total ${prefixRows.length} subzip)` : "";
+            return {
+              validasi: "Belum",
+              status_review: "Belum - Tidak Ditemukan di Kelurahan",
+              subzip_cocok: "",
+              kelurahan_cocok: "",
+              deskripsi_cocok: "",
+              status_existing: "",
+              auto_kec: autoKec,
+              auto_kel: autoKel,
+              zip_fixed: zipTarget,
+              zip_auto_fixed: zipAutoFixed,
+              catatan: `Kelurahan '${kelTargetRaw}' tidak ada di ZIP ${zipTarget}; dicek dari kepala subzip ${subzipAwalPrefix}xx (${autoKel}). Existing: ${samples}${extra}${zipNote}`
+            };
+          }
+        }
+      }
+
+      if (exactKelRows.length > 0) {
+        const samples = exactKelRows.slice(0, 4).map(m => String(m[2] || "").split("-").pop().trim()).join(", ");
+        const extra = exactKelRows.length > 4 ? `, ... (total ${exactKelRows.length} subzip)` : "";
+        return {
+          validasi: "Belum",
+          status_review: "Belum - Tidak Ditemukan di Kelurahan",
+          subzip_cocok: "",
+          kelurahan_cocok: "",
+          deskripsi_cocok: "",
+          status_existing: "",
+          auto_kec: "",
+          auto_kel: "",
+          zip_fixed: zipTarget,
+          zip_auto_fixed: zipAutoFixed,
+          catatan: `Belum ada di ${kelTargetRaw}. Existing: ${samples}${extra}${zipNote}`
+        };
+      } else {
+        const avail = [...uniqueKels].slice(0, 4).join(", ");
+        return {
+          validasi: "Belum",
+          status_review: "Belum - Kelurahan Tidak Ada di ZIP",
+          subzip_cocok: "",
+          kelurahan_cocok: "",
+          deskripsi_cocok: "",
+          status_existing: "",
+          auto_kec: "",
+          auto_kel: "",
+          zip_fixed: zipTarget,
+          zip_auto_fixed: zipAutoFixed,
+          catatan: (kelTargetRaw
+            ? `Kelurahan '${kelTargetRaw}' tidak ditemukan di ZIP ${zipTarget}${kecTargetRaw ? " / Kec. " + kecTargetRaw : ""} (tersedia ${uniqueKels.size} kelurahan, mis: ${avail})`
+            : `Belum ditemukan di ZIP ${zipTarget} (tersedia ${uniqueKels.size} kelurahan, mis: ${avail})`) + zipNote
+        };
+      }
+    }
+
+    async function renderOffscreenChartPng(width, height, chartConfig) {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      canvas.style.position = "fixed";
+      canvas.style.left = "-9999px";
+      canvas.style.top = "-9999px";
+      document.body.appendChild(canvas);
+
+      const ctx = canvas.getContext("2d");
+      const bgPlugin = {
+        id: "solidWhiteBg",
+        beforeDraw: (c) => {
+          const cctx = c.ctx;
+          cctx.save();
+          cctx.globalCompositeOperation = "destination-over";
+          cctx.fillStyle = "#FFFFFF";
+          cctx.fillRect(0, 0, c.width, c.height);
+          cctx.restore();
+        }
+      };
+
+      const cfg = {
+        ...chartConfig,
+        options: {
+          ...(chartConfig.options || {}),
+          responsive: false,
+          animation: false,
+          devicePixelRatio: 2
+        },
+        plugins: [bgPlugin, ...(chartConfig.plugins || [])]
+      };
+
+      const chart = new Chart(ctx, cfg);
+      const dataUrl = canvas.toDataURL("image/png");
+      chart.destroy();
+      document.body.removeChild(canvas);
+      return dataUrl;
     }
 
     async function exportExcel() {
-      if (allRecords.length === 0) return alert("Belum ada data untuk diexport.");
+      if (!allRecords || allRecords.length === 0) {
+        return alert("Belum ada data untuk diexport.");
+      }
 
       let masterRows = Array.isArray(window.masterWilsurCache) ? window.masterWilsurCache : [];
       const activePin = sessionStorage.getItem(SESSION_ADMIN_PIN_KEY);
@@ -2179,7 +2220,17 @@
         masterByZip.get(z).push(m);
       }
 
-      const rows = allRecords.map((r, idx) => {
+      let countSudahSesuai = 0;
+      let countSudahEjaan = 0;
+      let countSudahBedaKel = 0;
+      let countBelumTidakDitemukan = 0;
+      let countBelumKelTidakAda = 0;
+
+      const cabangStats = {};
+      const hasilRows = [];
+      const manualRows = [];
+
+      allRecords.forEach((r, idx) => {
         const resVal = masterRows.length > 0
           ? validateRowAgainstMaster(r, masterByZip)
           : {
@@ -2188,50 +2239,339 @@
               subzip_cocok: "",
               kelurahan_cocok: "",
               deskripsi_cocok: "",
-              auto_kec: "",
-              auto_kel: "",
-              zip_fixed: (String(r.zipcode_seharusnya || "").replace(/\D/g, "").length === 5 ? r.zipcode_seharusnya : r.zipcode),
+              status_existing: r.sudah_ditambahkan ? "AC" : "",
               catatan: "Master belum dimuat saat export"
             };
 
-        const kecFixed = String(r.kecamatan_seharusnya || r.kecamatan || resVal.auto_kec || "").trim();
-        const kelFixed = String(r.kelurahan_seharusnya || r.kelurahan || resVal.auto_kel || "").trim();
-        const zipSeharusnyaFixed = String(resVal.zip_fixed || r.zipcode_seharusnya || r.zipcode || "").trim();
+        const validasi = resVal.validasi;
+        const statusReview = resVal.status_review;
 
-        return {
-          "No": idx + 1,
-          "Timestamp": r.timestamp,
-          "ID Cabang": r.id_cabang,
-          "Nomor Order": r.nomor_order,
-          "Nama Calon Anggota": r.nama_calon_anggota,
-          "Provinsi Saat Ini": r.provinsi || "",
-          "Kab/Kota Saat Ini": r.kab_kota || "",
-          "Kecamatan Saat Ini": r.kecamatan || "",
-          "Kelurahan Saat Ini": r.kelurahan || "",
-          "Zipcode Saat Ini": r.zipcode,
-          "Subzip Saat Ini": r.subzip,
-          "Provinsi Seharusnya": r.provinsi_seharusnya || "",
-          "Kab/Kota Seharusnya": r.kab_kota_seharusnya || "",
-          "Kecamatan Seharusnya": kecFixed,
-          "Kelurahan Seharusnya": kelFixed,
-          "Zipcode Seharusnya": zipSeharusnyaFixed,
-          "No. Dusun / No. RW Seharusnya": r.subzip_seharusnya,
-          "Kategori Pengajuan": r.loncat_cabang ? "LONCAT CABANG" : "PENAMBAHAN WILAYAH SURVEY",
-          "Nama Cabang Tujuan": r.cabang_pemilik_seharusnya,
-          "Validasi Master": resVal.validasi,
-          "Status Review": resVal.status_review,
-          "Subzip Cocok": resVal.subzip_cocok,
-          "Kelurahan Cocok (Existing)": resVal.kelurahan_cocok,
-          "Deskripsi Subzip Cocok": resVal.deskripsi_cocok,
-          "Catatan Audit": resVal.catatan,
-          "Sudah Ditambahkan": (resVal.validasi === "Sudah" || r.sudah_ditambahkan) ? "SUDAH" : "BELUM"
-        };
+        if (statusReview === "Sudah - Sesuai Kelurahan") countSudahSesuai++;
+        else if (statusReview === "Sudah - Perlu Cek Manual (Ejaan/Parsial)") countSudahEjaan++;
+        else if (statusReview === "Sudah - Perlu Cek Manual (Beda Kelurahan)") countSudahBedaKel++;
+        else if (statusReview === "Belum - Kelurahan Tidak Ada di ZIP") countBelumKelTidakAda++;
+        else countBelumTidakDitemukan++;
+
+        const cabKey = String(r.id_cabang || "TANPA_CABANG").trim();
+        if (!cabangStats[cabKey]) {
+          cabangStats[cabKey] = { cabang: cabKey, sudah: 0, belum: 0 };
+        }
+        if (validasi === "Sudah") cabangStats[cabKey].sudah++;
+        else cabangStats[cabKey].belum++;
+
+        const zipAwal = String(r.zipcode || "").trim();
+        const zipSeharusnya = String(resVal.zip_fixed || r.zipcode_seharusnya || r.zipcode || "").trim();
+        const subzipAwal = String(r.subzip || "").trim();
+        const subzipPengajuan = String(r.subzip_seharusnya || "").trim();
+        const kecPengajuan = String(r.kecamatan_seharusnya || r.kecamatan || resVal.auto_kec || "").trim();
+        const kelPengajuan = String(r.kelurahan_seharusnya || r.kelurahan || resVal.auto_kel || "").trim();
+
+        hasilRows.push([
+          r.nomor_order || "",
+          r.id_cabang || "",
+          r.nama_calon_anggota || "",
+          zipAwal,
+          zipSeharusnya,
+          subzipAwal,
+          subzipPengajuan,
+          zipSeharusnya,
+          subzipAwal,
+          kecPengajuan,
+          kelPengajuan,
+          (zipSeharusnya && subzipAwal) ? `${zipSeharusnya}${subzipAwal.padStart(4, "0")}` : "",
+          (zipAwal && zipSeharusnya) ? (zipAwal === zipSeharusnya ? "Sama" : "Beda") : "",
+          validasi,
+          statusReview,
+          resVal.subzip_cocok,
+          resVal.kelurahan_cocok,
+          resVal.deskripsi_cocok,
+          resVal.status_existing,
+          resVal.catatan,
+          ""
+        ]);
+
+        if (statusReview.includes("Perlu Cek Manual")) {
+          manualRows.push([
+            r.row_index || (idx + 2),
+            r.nomor_order || "",
+            r.id_cabang || "",
+            zipSeharusnya,
+            kelPengajuan,
+            subzipPengajuan,
+            statusReview,
+            resVal.subzip_cocok,
+            resVal.kelurahan_cocok,
+            resVal.deskripsi_cocok,
+            resVal.catatan
+          ]);
+        }
       });
 
-      const ws = XLSX.utils.json_to_sheet(rows);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, "Report_Mapping_Area");
-      XLSX.writeFile(wb, `Report_Mapping_Area_Cabang_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      const totalPengajuan = allRecords.length;
+      const totalSudah = countSudahSesuai + countSudahEjaan + countSudahBedaKel;
+      const totalBelum = countBelumTidakDitemukan + countBelumKelTidakAda;
+      const totalManual = manualRows.length;
+      const tglAudit = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+
+      const top12Cabang = Object.values(cabangStats)
+        .sort((a, b) => (b.belum - a.belum) || (b.sudah - a.sudah))
+        .slice(0, 12);
+
+      const imgDoughnutBase64 = await renderOffscreenChartPng(460, 300, {
+        type: "doughnut",
+        data: {
+          labels: [`Sudah (${totalSudah})`, `Belum (${totalBelum})`],
+          datasets: [{
+            data: (totalSudah === 0 && totalBelum === 0) ? [1, 0] : [totalSudah, totalBelum],
+            backgroundColor: ["#059669", "#dc2626"],
+            borderColor: "#FFFFFF",
+            borderWidth: 2
+          }]
+        },
+        options: {
+          cutout: "60%",
+          plugins: {
+            title: { display: true, text: "Proporsi Validasi (Sudah vs Belum)", font: { size: 15, weight: "bold" }, color: "#0f172a" },
+            legend: { position: "bottom", labels: { font: { size: 12 }, color: "#334155" } }
+          }
+        }
+      });
+
+      const imgHorizBarBase64 = await renderOffscreenChartPng(620, 300, {
+        type: "bar",
+        data: {
+          labels: [
+            "Sudah - Sesuai Kel.",
+            "Sudah - Cek Manual (Ejaan)",
+            "Sudah - Cek Manual (Beda Kel.)",
+            "Belum - Tidak Ditemukan",
+            "Belum - Kel. Tidak Ada di ZIP"
+          ],
+          datasets: [{
+            label: "Jumlah Baris",
+            data: [
+              countSudahSesuai,
+              countSudahEjaan,
+              countSudahBedaKel,
+              countBelumTidakDitemukan,
+              countBelumKelTidakAda
+            ],
+            backgroundColor: ["#059669", "#10b981", "#f59e0b", "#ef4444", "#b91c1c"],
+            borderRadius: 4
+          }]
+        },
+        options: {
+          indexAxis: "y",
+          plugins: {
+            title: { display: true, text: "Distribusi Status Review", font: { size: 15, weight: "bold" }, color: "#0f172a" },
+            legend: { display: false }
+          },
+          scales: {
+            x: { beginAtZero: true, ticks: { precision: 0, font: { size: 11 } } },
+            y: { ticks: { font: { size: 11 }, color: "#1e293b" } }
+          }
+        }
+      });
+
+      const imgTop12Base64 = await renderOffscreenChartPng(1100, 340, {
+        type: "bar",
+        data: {
+          labels: top12Cabang.length ? top12Cabang.map(c => c.cabang) : ["Belum Ada Data"],
+          datasets: [
+            {
+              label: "Sudah",
+              data: top12Cabang.length ? top12Cabang.map(c => c.sudah) : [0],
+              backgroundColor: "#059669",
+              borderRadius: 3
+            },
+            {
+              label: "Belum",
+              data: top12Cabang.length ? top12Cabang.map(c => c.belum) : [0],
+              backgroundColor: "#dc2626",
+              borderRadius: 3
+            }
+          ]
+        },
+        options: {
+          plugins: {
+            title: { display: true, text: "Top 12 Cabang — Status Validasi (Sudah vs Belum)", font: { size: 15, weight: "bold" }, color: "#0f172a" },
+            legend: { position: "top", labels: { font: { size: 12 } } }
+          },
+          scales: {
+            x: { stacked: true, ticks: { font: { size: 11 }, color: "#1e293b" } },
+            y: { stacked: true, beginAtZero: true, ticks: { precision: 0, font: { size: 11 } } }
+          }
+        }
+      });
+
+      if (typeof ExcelJS === "undefined") {
+        alert("Library ExcelJS belum termuat. Mengunduh versi tabel standar tanpa gambar grafik.");
+        const wbFallback = XLSX.utils.book_new();
+        const wsF = XLSX.utils.aoa_to_sheet([
+          ["Nomor Order", "ID Cabang", "Nama Calon Anggota", "Zipcode Awal", "Zipcode Seharusnya", "Subzip Awal", "No. Dusun / RW Pengajuan", "ZIP", "SUBZIP", "KECAMATAN", "KELURAHAN", "zip+sub", "Zip Sama?", "Validasi", "Status Review", "Subzip Cocok", "Kelurahan Cocok (Existing)", "Deskripsi Subzip Cocok", "Status Existing", "Metode Pencocokan / Catatan", "Cek Rumus ZIP+KEL+RW (Live)"],
+          ...hasilRows
+        ]);
+        XLSX.utils.book_append_sheet(wbFallback, wsF, "Hasil_Cek_Master_Wilsur");
+        XLSX.writeFile(wbFallback, `MASTER_CEK_Validated_${new Date().toISOString().slice(0, 10)}.xlsx`);
+        return;
+      }
+
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = "Sistem Pendataan & Report Mapping Cabang";
+      workbook.created = new Date();
+
+      const headerFill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A8A" } };
+      const headerFont = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
+      const subFill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F5F9" } };
+      const thinBorder = {
+        top: { style: "thin", color: { argb: "FFCBD5E1" } },
+        left: { style: "thin", color: { argb: "FFCBD5E1" } },
+        bottom: { style: "thin", color: { argb: "FFCBD5E1" } },
+        right: { style: "thin", color: { argb: "FFCBD5E1" } }
+      };
+
+      const wsRing = workbook.addWorksheet("Ringkasan_Validasi");
+      wsRing.views = [{ showGridLines: true }];
+      wsRing.columns = [
+        { width: 3 }, { width: 42 }, { width: 14 }, { width: 14 },
+        { width: 4 }, { width: 20 }, { width: 20 }, { width: 20 }, { width: 20 }, { width: 20 }
+      ];
+
+      wsRing.mergeCells("B2:J2");
+      const titleCell = wsRing.getCell("B2");
+      titleCell.value = "LAPORAN VALIDASI PENAMBAHAN MASTER WILSUR";
+      titleCell.font = { name: "Calibri", size: 16, bold: true, color: { argb: "FF0F172A" } };
+
+      wsRing.mergeCells("B3:J3");
+      const subCell = wsRing.getCell("B3");
+      subCell.value = `Tanggal Audit: ${tglAudit}  |  Total Pengajuan: ${totalPengajuan} baris  |  Referensi wilsur existing: ${masterRows.length.toLocaleString("id-ID")} baris`;
+      subCell.font = { name: "Calibri", size: 10, italic: true, color: { argb: "FF475569" } };
+
+      const addRingRow = (rowIdx, label, val, pct, isHeader = false, isBold = false) => {
+        const r = wsRing.getRow(rowIdx);
+        r.getCell(2).value = label;
+        r.getCell(3).value = val;
+        r.getCell(4).value = pct;
+        for (let c = 2; c <= 4; c++) {
+          const cell = r.getCell(c);
+          cell.border = thinBorder;
+          if (isHeader) {
+            cell.fill = headerFill;
+            cell.font = headerFont;
+          } else {
+            if (isBold) cell.fill = subFill;
+            cell.font = { name: "Calibri", size: 10, bold: isBold, color: { argb: "FF0F172A" } };
+          }
+          if (c >= 3) cell.alignment = { horizontal: "center", vertical: "middle" };
+        }
+      };
+
+      wsRing.getCell("B5").value = "1. REKAP STATUS REVIEW VALIDASI";
+      wsRing.getCell("B5").font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF1E3A8A" } };
+
+      addRingRow(6, "Kategori Status Review", "Jumlah", "%", true);
+      const pctStr = (n) => totalPengajuan ? `${((n / totalPengajuan) * 100).toFixed(1)}%` : "0.0%";
+      addRingRow(7, "Sudah - Sesuai Kelurahan", countSudahSesuai, pctStr(countSudahSesuai));
+      addRingRow(8, "Sudah - Perlu Cek Manual (Ejaan/Parsial)", countSudahEjaan, pctStr(countSudahEjaan));
+      addRingRow(9, "Sudah - Perlu Cek Manual (Beda Kelurahan)", countSudahBedaKel, pctStr(countSudahBedaKel));
+      addRingRow(10, "Belum - Tidak Ditemukan di Kelurahan", countBelumTidakDitemukan, pctStr(countBelumTidakDitemukan));
+      addRingRow(11, "Belum - Kelurahan Tidak Ada di ZIP", countBelumKelTidakAda, pctStr(countBelumKelTidakAda));
+      addRingRow(12, "TOTAL PENGAJUAN", totalPengajuan, "100.0%", false, true);
+
+      wsRing.getCell("B14").value = "2. RINGKASAN UTAMA (SUDAH VS BELUM)";
+      wsRing.getCell("B14").font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF1E3A8A" } };
+      addRingRow(15, "Status", "Jumlah", "%", true);
+      addRingRow(16, "Sudah Ada", totalSudah, pctStr(totalSudah));
+      addRingRow(17, "Belum Ada", totalBelum, pctStr(totalBelum));
+      addRingRow(18, "Perlu Cek Manual (Bagian dari Sudah)", totalManual, pctStr(totalManual), false, true);
+
+      wsRing.getCell("B20").value = "3. TOP 12 CABANG (PENGAJUAN BELUM TERBANYAK)";
+      wsRing.getCell("B20").font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF1E3A8A" } };
+      addRingRow(21, "Cabang / ID Cabang", "Sudah", "Belum", true);
+      top12Cabang.forEach((cb, i) => {
+        addRingRow(22 + i, cb.cabang, cb.sudah, cb.belum);
+      });
+
+      const idDoughnut = workbook.addImage({ base64: imgDoughnutBase64, extension: "png" });
+      const idHoriz = workbook.addImage({ base64: imgHorizBarBase64, extension: "png" });
+      const idTop12 = workbook.addImage({ base64: imgTop12Base64, extension: "png" });
+
+      wsRing.addImage(idDoughnut, { tl: { col: 5, row: 4 }, ext: { width: 340, height: 222 } });
+      wsRing.addImage(idHoriz, { tl: { col: 8, row: 4 }, ext: { width: 455, height: 222 } });
+      wsRing.addImage(idTop12, { tl: { col: 5, row: 17 }, ext: { width: 800, height: 248 } });
+
+      const wsHasil = workbook.addWorksheet("Hasil_Cek_Master_Wilsur");
+      const hasilHeaders = [
+        "Nomor Order", "ID Cabang", "Nama Calon Anggota", "Zipcode Awal", "Zipcode Seharusnya",
+        "Subzip Awal", "No. Dusun / RW Pengajuan", "ZIP", "SUBZIP", "KECAMATAN",
+        "KELURAHAN", "zip+sub", "Zip Sama?", "Validasi", "Status Review",
+        "Subzip Cocok", "Kelurahan Cocok (Existing)", "Deskripsi Subzip Cocok", "Status Existing",
+        "Metode Pencocokan / Catatan", "Cek Rumus ZIP+KEL+RW (Live)"
+      ];
+      wsHasil.addRow(hasilHeaders);
+      hasilHeaders.forEach((_, idx) => {
+        const c = wsHasil.getRow(1).getCell(idx + 1);
+        c.fill = headerFill;
+        c.font = headerFont;
+        c.alignment = { horizontal: "center", vertical: "middle" };
+      });
+      hasilRows.forEach(r => wsHasil.addRow(r));
+      wsHasil.columns = [
+        { width: 18 }, { width: 16 }, { width: 24 }, { width: 14 }, { width: 16 },
+        { width: 12 }, { width: 28 }, { width: 10 }, { width: 10 }, { width: 18 },
+        { width: 20 }, { width: 14 }, { width: 11 }, { width: 10 }, { width: 36 },
+        { width: 13 }, { width: 24 }, { width: 48 }, { width: 14 }, { width: 52 }, { width: 22 }
+      ];
+      wsHasil.views = [{ state: "frozen", ySplit: 1 }];
+
+      const wsManual = workbook.addWorksheet("Daftar_Cek_Manual");
+      wsManual.addRow(["DAFTAR PENGAJUAN PERLU CEK MANUAL (VARIAN EJAAN / PARSIAL / BEDA KELURAHAN)"]);
+      wsManual.getCell("A1").font = { name: "Calibri", size: 13, bold: true, color: { argb: "FF0F172A" } };
+      wsManual.addRow([`Total ${totalManual} baris berstatus 'Sudah' namun dicocokkan melalui kemiripan ejaan, nama parsial, atau kelurahan berbeda dalam ZIP yang sama.`]);
+      const manualHeaders = [
+        "Baris Asli", "Nomor Order", "ID Cabang", "Zipcode Seharusnya", "Kelurahan (Hasil Cek)",
+        "No. Dusun / RW Pengajuan", "Kategori Review", "Subzip Cocok", "Kelurahan Cocok (Existing)",
+        "Deskripsi Subzip Cocok", "Catatan Audit"
+      ];
+      wsManual.addRow(manualHeaders);
+      manualHeaders.forEach((_, idx) => {
+        const c = wsManual.getRow(3).getCell(idx + 1);
+        c.fill = headerFill;
+        c.font = headerFont;
+      });
+      if (manualRows.length > 0) {
+        manualRows.forEach(r => wsManual.addRow(r));
+      } else {
+        wsManual.addRow(["Tidak ada data yang memerlukan cek manual pada periode ini."]);
+      }
+      wsManual.columns = [
+        { width: 11 }, { width: 18 }, { width: 12 }, { width: 16 }, { width: 22 },
+        { width: 28 }, { width: 36 }, { width: 13 }, { width: 24 }, { width: 48 }, { width: 50 }
+      ];
+
+      const wsEx = workbook.addWorksheet("wilsur existing");
+      const exHeaders = ["ZIP", "SUBZIP", "DESKRIPSI SUBZIP", "KODE CABANG", "NAMA CABANG", "KECAMATAN", "KELURAHAN"];
+      wsEx.addRow(exHeaders);
+      exHeaders.forEach((_, idx) => {
+        const c = wsEx.getRow(1).getCell(idx + 1);
+        c.fill = headerFill;
+        c.font = headerFont;
+      });
+      masterRows.forEach(m => wsEx.addRow([m[0] || "", m[1] || "", m[2] || "", m[3] || "", m[4] || "", m[5] || "", m[6] || ""]));
+      wsEx.columns = [
+        { width: 10 }, { width: 10 }, { width: 48 }, { width: 14 }, { width: 22 }, { width: 20 }, { width: 22 }
+      ];
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `MASTER_CEK_Validated_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
     }
   </script>
   <script>

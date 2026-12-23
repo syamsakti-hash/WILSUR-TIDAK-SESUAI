@@ -6,6 +6,7 @@
   <title>Sistem Pendataan & Report Mapping Cabang</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
@@ -1608,6 +1609,48 @@
       }
     }
 
+    // Helper render chart offscreen -> Base64 PNG untuk disematkan ke Excel (ExcelJS)
+    async function renderOffscreenChartPng(width, height, chartConfig) {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      canvas.style.position = "fixed";
+      canvas.style.left = "-9999px";
+      canvas.style.top = "-9999px";
+      document.body.appendChild(canvas);
+
+      const ctx = canvas.getContext("2d");
+      // Background putih solid agar rapi saat masuk ke sheet Excel
+      const bgPlugin = {
+        id: "solidWhiteBg",
+        beforeDraw: (c) => {
+          const cctx = c.ctx;
+          cctx.save();
+          cctx.globalCompositeOperation = "destination-over";
+          cctx.fillStyle = "#FFFFFF";
+          cctx.fillRect(0, 0, c.width, c.height);
+          cctx.restore();
+        }
+      };
+
+      const cfg = {
+        ...chartConfig,
+        options: {
+          ...(chartConfig.options || {}),
+          responsive: false,
+          animation: false,
+          devicePixelRatio: 2
+        },
+        plugins: [bgPlugin, ...(chartConfig.plugins || [])]
+      };
+
+      const chart = new Chart(ctx, cfg);
+      const dataUrl = canvas.toDataURL("image/png");
+      chart.destroy();
+      document.body.removeChild(canvas);
+      return dataUrl;
+    }
+
     async function exportExcel() {
       if (!allRecords || allRecords.length === 0) {
         return alert("Belum ada data untuk diexport.");
@@ -1645,6 +1688,7 @@
       let countBelumTidakDitemukan = 0;
       let countBelumKelTidakAda = 0;
 
+      const cabangStats = {};
       const hasilRows = [];
       const manualRows = [];
 
@@ -1670,6 +1714,13 @@
         else if (statusReview === "Belum - Kelurahan Tidak Ada di ZIP") countBelumKelTidakAda++;
         else countBelumTidakDitemukan++;
 
+        const cabKey = String(r.id_cabang || "TANPA_CABANG").trim();
+        if (!cabangStats[cabKey]) {
+          cabangStats[cabKey] = { cabang: cabKey, sudah: 0, belum: 0 };
+        }
+        if (validasi === "Sudah") cabangStats[cabKey].sudah++;
+        else cabangStats[cabKey].belum++;
+
         const zipAwal = String(r.zipcode || "").trim();
         const zipSeharusnya = String(r.zipcode_seharusnya || r.zipcode || "").trim();
         const subzipAwal = String(r.subzip || "").trim();
@@ -1677,44 +1728,44 @@
         const kecPengajuan = String(r.kecamatan_seharusnya || r.kecamatan || "").trim();
         const kelPengajuan = String(r.kelurahan_seharusnya || r.kelurahan || "").trim();
 
-        hasilRows.push({
-          "Nomor Order": r.nomor_order || "",
-          "ID Cabang": r.id_cabang || "",
-          "Nama Calon Anggota": r.nama_calon_anggota || "",
-          "Zipcode Awal": zipAwal,
-          "Zipcode Seharusnya": zipSeharusnya,
-          "Subzip Awal": subzipAwal,
-          "No. Dusun / RW Pengajuan": subzipPengajuan,
-          "ZIP": zipSeharusnya,
-          "SUBZIP": subzipAwal,
-          "KECAMATAN": kecPengajuan,
-          "KELURAHAN": kelPengajuan,
-          "zip+sub": (zipSeharusnya && subzipAwal) ? `${zipSeharusnya}${subzipAwal.padStart(4, "0")}` : "",
-          "Zip Sama?": (zipAwal && zipSeharusnya) ? (zipAwal === zipSeharusnya ? "Sama" : "Beda") : "",
-          "Validasi": validasi,
-          "Status Review": statusReview,
-          "Subzip Cocok": resVal.subzip_cocok,
-          "Kelurahan Cocok (Existing)": resVal.kelurahan_cocok,
-          "Deskripsi Subzip Cocok": resVal.deskripsi_cocok,
-          "Status Existing": resVal.status_existing,
-          "Metode Pencocokan / Catatan": resVal.catatan,
-          "Cek Rumus ZIP+KEL+RW (Live)": ""
-        });
+        hasilRows.push([
+          r.nomor_order || "",
+          r.id_cabang || "",
+          r.nama_calon_anggota || "",
+          zipAwal,
+          zipSeharusnya,
+          subzipAwal,
+          subzipPengajuan,
+          zipSeharusnya,
+          subzipAwal,
+          kecPengajuan,
+          kelPengajuan,
+          (zipSeharusnya && subzipAwal) ? `${zipSeharusnya}${subzipAwal.padStart(4, "0")}` : "",
+          (zipAwal && zipSeharusnya) ? (zipAwal === zipSeharusnya ? "Sama" : "Beda") : "",
+          validasi,
+          statusReview,
+          resVal.subzip_cocok,
+          resVal.kelurahan_cocok,
+          resVal.deskripsi_cocok,
+          resVal.status_existing,
+          resVal.catatan,
+          ""
+        ]);
 
         if (statusReview.includes("Perlu Cek Manual")) {
-          manualRows.push({
-            "Baris Asli": r.row_index || (idx + 2),
-            "Nomor Order": r.nomor_order || "",
-            "ID Cabang": r.id_cabang || "",
-            "Zipcode Seharusnya": zipSeharusnya,
-            "Kelurahan (Hasil Cek)": kelPengajuan,
-            "No. Dusun / RW Pengajuan": subzipPengajuan,
-            "Kategori Review": statusReview,
-            "Subzip Cocok": resVal.subzip_cocok,
-            "Kelurahan Cocok (Existing)": resVal.kelurahan_cocok,
-            "Deskripsi Subzip Cocok": resVal.deskripsi_cocok,
-            "Catatan Audit": resVal.catatan
-          });
+          manualRows.push([
+            r.row_index || (idx + 2),
+            r.nomor_order || "",
+            r.id_cabang || "",
+            zipSeharusnya,
+            kelPengajuan,
+            subzipPengajuan,
+            statusReview,
+            resVal.subzip_cocok,
+            resVal.kelurahan_cocok,
+            resVal.deskripsi_cocok,
+            resVal.catatan
+          ]);
         }
       });
 
@@ -1724,68 +1775,275 @@
       const totalManual = manualRows.length;
       const tglAudit = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
 
-      const wb = XLSX.utils.book_new();
+      // Top 12 Cabang dengan jumlah 'Belum' terbanyak
+      const top12Cabang = Object.values(cabangStats)
+        .sort((a, b) => (b.belum - a.belum) || (b.sudah - a.sudah))
+        .slice(0, 12);
 
-      const ringkasanAOA = [
-        ["LAPORAN VALIDASI PENAMBAHAN MASTER WILSUR"],
-        [`Tanggal Audit: ${tglAudit}  |  Total Pengajuan: ${totalPengajuan} baris  |  Referensi wilsur existing: ${masterRows.length} baris`],
-        [],
-        ["KATEGORI RINGKASAN", "JUMLAH BARIS", "PERSENTASE"],
-        ["TOTAL PENGAJUAN", totalPengajuan, "100.0%"],
-        ["SUDAH ADA (Total)", totalSudah, `${((totalSudah / totalPengajuan) * 100).toFixed(1)}%`],
-        ["  - Sudah - Sesuai Kelurahan", countSudahSesuai, `${((countSudahSesuai / totalPengajuan) * 100).toFixed(1)}%`],
-        ["  - Sudah - Perlu Cek Manual (Ejaan/Parsial)", countSudahEjaan, `${((countSudahEjaan / totalPengajuan) * 100).toFixed(1)}%`],
-        ["  - Sudah - Perlu Cek Manual (Beda Kelurahan)", countSudahBedaKel, `${((countSudahBedaKel / totalPengajuan) * 100).toFixed(1)}%`],
-        ["BELUM ADA (Total)", totalBelum, `${((totalBelum / totalPengajuan) * 100).toFixed(1)}%`],
-        ["  - Belum - Tidak Ditemukan di Kelurahan", countBelumTidakDitemukan, `${((countBelumTidakDitemukan / totalPengajuan) * 100).toFixed(1)}%`],
-        ["  - Belum - Kelurahan Tidak Ada di ZIP", countBelumKelTidakAda, `${((countBelumKelTidakAda / totalPengajuan) * 100).toFixed(1)}%`],
-        [],
-        ["PERLU CEK MANUAL (Total)", totalManual, `${((totalManual / totalPengajuan) * 100).toFixed(1)}%`]
-      ];
-      const wsRingkasan = XLSX.utils.aoa_to_sheet(ringkasanAOA);
-      wsRingkasan["!cols"] = [{ wch: 45 }, { wch: 15 }, { wch: 15 }];
-      XLSX.utils.book_append_sheet(wb, wsRingkasan, "Ringkasan_Validasi");
-
-      const wsHasil = XLSX.utils.json_to_sheet(hasilRows);
-      wsHasil["!cols"] = [
-        { wch: 18 }, { wch: 18 }, { wch: 24 }, { wch: 14 }, { wch: 16 },
-        { wch: 12 }, { wch: 28 }, { wch: 10 }, { wch: 10 }, { wch: 18 },
-        { wch: 20 }, { wch: 14 }, { wch: 11 }, { wch: 10 }, { wch: 36 },
-        { wch: 13 }, { wch: 24 }, { wch: 48 }, { wch: 14 }, { wch: 52 }, { wch: 22 }
-      ];
-      XLSX.utils.book_append_sheet(wb, wsHasil, "Hasil_Cek_Master_Wilsur");
-
-      const manualHeaderInfo = [
-        ["DAFTAR PENGAJUAN PERLU CEK MANUAL (VARIAN EJAAN / PARSIAL / BEDA KELURAHAN)"],
-        [`Total ${totalManual} baris berstatus 'Sudah' namun dicocokkan melalui kemiripan ejaan, nama parsial, atau kelurahan berbeda dalam ZIP yang sama.`]
-      ];
-      const wsManual = XLSX.utils.aoa_to_sheet(manualHeaderInfo);
-      if (manualRows.length > 0) {
-        XLSX.utils.sheet_add_json(wsManual, manualRows, { origin: "A3" });
-      } else {
-        XLSX.utils.sheet_add_aoa(wsManual, [["Tidak ada data yang memerlukan cek manual pada periode ini."]], { origin: "A3" });
-      }
-      wsManual["!cols"] = [
-        { wch: 11 }, { wch: 18 }, { wch: 12 }, { wch: 16 }, { wch: 22 },
-        { wch: 28 }, { wch: 36 }, { wch: 13 }, { wch: 24 }, { wch: 48 }, { wch: 50 }
-      ];
-      XLSX.utils.book_append_sheet(wb, wsManual, "Daftar_Cek_Manual");
-
-      const existingAOA = [
-        ["ZIP", "SUBZIP", "DESKRIPSI SUBZIP", "KODE CABANG", "NAMA CABANG", "KECAMATAN", "KELURAHAN"]
-      ];
-      masterRows.forEach(m => {
-        existingAOA.push([
-          m[0] || "", m[1] || "", m[2] || "", m[3] || "", m[4] || "", m[5] || "", m[6] || ""
-        ]);
+      // Render 3 Chart PNG (persis model MASTER CEK_Validated.xlsx)
+      const imgDoughnutBase64 = await renderOffscreenChartPng(460, 300, {
+        type: "doughnut",
+        data: {
+          labels: [`Sudah (${totalSudah})`, `Belum (${totalBelum})`],
+          datasets: [{
+            data: (totalSudah === 0 && totalBelum === 0) ? [1, 0] : [totalSudah, totalBelum],
+            backgroundColor: ["#059669", "#dc2626"],
+            borderColor: "#FFFFFF",
+            borderWidth: 2
+          }]
+        },
+        options: {
+          cutout: "60%",
+          plugins: {
+            title: { display: true, text: "Proporsi Validasi (Sudah vs Belum)", font: { size: 15, weight: "bold" }, color: "#0f172a" },
+            legend: { position: "bottom", labels: { font: { size: 12 }, color: "#334155" } }
+          }
+        }
       });
-      const wsExisting = XLSX.utils.aoa_to_sheet(existingAOA);
-      wsExisting["!cols"] = [
-        { wch: 10 }, { wch: 10 }, { wch: 48 }, { wch: 14 }, { wch: 22 }, { wch: 20 }, { wch: 22 }
-      ];
-      XLSX.utils.book_append_sheet(wb, wsExisting, "wilsur existing");
 
-      XLSX.writeFile(wb, `MASTER_CEK_Validated_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      const imgHorizBarBase64 = await renderOffscreenChartPng(620, 300, {
+        type: "bar",
+        data: {
+          labels: [
+            "Sudah - Sesuai Kel.",
+            "Sudah - Cek Manual (Ejaan)",
+            "Sudah - Cek Manual (Beda Kel.)",
+            "Belum - Tidak Ditemukan",
+            "Belum - Kel. Tidak Ada di ZIP"
+          ],
+          datasets: [{
+            label: "Jumlah Baris",
+            data: [
+              countSudahSesuai,
+              countSudahEjaan,
+              countSudahBedaKel,
+              countBelumTidakDitemukan,
+              countBelumKelTidakAda
+            ],
+            backgroundColor: ["#059669", "#10b981", "#f59e0b", "#ef4444", "#b91c1c"],
+            borderRadius: 4
+          }]
+        },
+        options: {
+          indexAxis: "y",
+          plugins: {
+            title: { display: true, text: "Distribusi Status Review", font: { size: 15, weight: "bold" }, color: "#0f172a" },
+            legend: { display: false }
+          },
+          scales: {
+            x: { beginAtZero: true, ticks: { precision: 0, font: { size: 11 } } },
+            y: { ticks: { font: { size: 11 }, color: "#1e293b" } }
+          }
+        }
+      });
+
+      const imgTop12Base64 = await renderOffscreenChartPng(1100, 340, {
+        type: "bar",
+        data: {
+          labels: top12Cabang.length ? top12Cabang.map(c => c.cabang) : ["Belum Ada Data"],
+          datasets: [
+            {
+              label: "Sudah",
+              data: top12Cabang.length ? top12Cabang.map(c => c.sudah) : [0],
+              backgroundColor: "#059669",
+              borderRadius: 3
+            },
+            {
+              label: "Belum",
+              data: top12Cabang.length ? top12Cabang.map(c => c.belum) : [0],
+              backgroundColor: "#dc2626",
+              borderRadius: 3
+            }
+          ]
+        },
+        options: {
+          plugins: {
+            title: { display: true, text: "Top 12 Cabang — Status Validasi (Sudah vs Belum)", font: { size: 15, weight: "bold" }, color: "#0f172a" },
+            legend: { position: "top", labels: { font: { size: 12 } } }
+          },
+          scales: {
+            x: { stacked: true, ticks: { font: { size: 11 }, color: "#1e293b" } },
+            y: { stacked: true, beginAtZero: true, ticks: { precision: 0, font: { size: 11 } } }
+          }
+        }
+      });
+
+      // Fallback ke SheetJS jika ExcelJS CDN gagal dimuat
+      if (typeof ExcelJS === "undefined") {
+        alert("Library ExcelJS belum termuat. Mengunduh versi tabel standar tanpa gambar grafik.");
+        const wbFallback = XLSX.utils.book_new();
+        const wsF = XLSX.utils.aoa_to_sheet([
+          ["Nomor Order", "ID Cabang", "Nama Calon Anggota", "Zipcode Awal", "Zipcode Seharusnya", "Subzip Awal", "No. Dusun / RW Pengajuan", "ZIP", "SUBZIP", "KECAMATAN", "KELURAHAN", "zip+sub", "Zip Sama?", "Validasi", "Status Review", "Subzip Cocok", "Kelurahan Cocok (Existing)", "Deskripsi Subzip Cocok", "Status Existing", "Metode Pencocokan / Catatan", "Cek Rumus ZIP+KEL+RW (Live)"],
+          ...hasilRows
+        ]);
+        XLSX.utils.book_append_sheet(wbFallback, wsF, "Hasil_Cek_Master_Wilsur");
+        XLSX.writeFile(wbFallback, `MASTER_CEK_Validated_${new Date().toISOString().slice(0, 10)}.xlsx`);
+        return;
+      }
+
+      // Bangun Workbook dengan ExcelJS agar bisa menyisipkan 3 Gambar Chart
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = "Sistem Pendataan & Report Mapping Cabang";
+      workbook.created = new Date();
+
+      const headerFill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A8A" } };
+      const headerFont = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
+      const subFill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F5F9" } };
+      const thinBorder = {
+        top: { style: "thin", color: { argb: "FFCBD5E1" } },
+        left: { style: "thin", color: { argb: "FFCBD5E1" } },
+        bottom: { style: "thin", color: { argb: "FFCBD5E1" } },
+        right: { style: "thin", color: { argb: "FFCBD5E1" } }
+      };
+
+      // SHEET 1: Ringkasan_Validasi
+      const wsRing = workbook.addWorksheet("Ringkasan_Validasi");
+      wsRing.views = [{ showGridLines: true }];
+      wsRing.columns = [
+        { width: 3 }, { width: 42 }, { width: 14 }, { width: 14 },
+        { width: 4 }, { width: 20 }, { width: 20 }, { width: 20 }, { width: 20 }, { width: 20 }
+      ];
+
+      wsRing.mergeCells("B2:J2");
+      const titleCell = wsRing.getCell("B2");
+      titleCell.value = "LAPORAN VALIDASI PENAMBAHAN MASTER WILSUR";
+      titleCell.font = { name: "Calibri", size: 16, bold: true, color: { argb: "FF0F172A" } };
+
+      wsRing.mergeCells("B3:J3");
+      const subCell = wsRing.getCell("B3");
+      subCell.value = `Tanggal Audit: ${tglAudit}  |  Total Pengajuan: ${totalPengajuan} baris  |  Referensi wilsur existing: ${masterRows.length.toLocaleString("id-ID")} baris`;
+      subCell.font = { name: "Calibri", size: 10, italic: true, color: { argb: "FF475569" } };
+
+      const addRingRow = (rowIdx, label, val, pct, isHeader = false, isBold = false) => {
+        const r = wsRing.getRow(rowIdx);
+        r.getCell(2).value = label;
+        r.getCell(3).value = val;
+        r.getCell(4).value = pct;
+        for (let c = 2; c <= 4; c++) {
+          const cell = r.getCell(c);
+          cell.border = thinBorder;
+          if (isHeader) {
+            cell.fill = headerFill;
+            cell.font = headerFont;
+          } else {
+            if (isBold) cell.fill = subFill;
+            cell.font = { name: "Calibri", size: 10, bold: isBold, color: { argb: "FF0F172A" } };
+          }
+          if (c >= 3) cell.alignment = { horizontal: "center", vertical: "middle" };
+        }
+      };
+
+      wsRing.getCell("B5").value = "1. REKAP STATUS REVIEW VALIDASI";
+      wsRing.getCell("B5").font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF1E3A8A" } };
+
+      addRingRow(6, "Kategori Status Review", "Jumlah", "%", true);
+      const pctStr = (n) => totalPengajuan ? `${((n / totalPengajuan) * 100).toFixed(1)}%` : "0.0%";
+      addRingRow(7, "Sudah - Sesuai Kelurahan", countSudahSesuai, pctStr(countSudahSesuai));
+      addRingRow(8, "Sudah - Perlu Cek Manual (Ejaan/Parsial)", countSudahEjaan, pctStr(countSudahEjaan));
+      addRingRow(9, "Sudah - Perlu Cek Manual (Beda Kelurahan)", countSudahBedaKel, pctStr(countSudahBedaKel));
+      addRingRow(10, "Belum - Tidak Ditemukan di Kelurahan", countBelumTidakDitemukan, pctStr(countBelumTidakDitemukan));
+      addRingRow(11, "Belum - Kelurahan Tidak Ada di ZIP", countBelumKelTidakAda, pctStr(countBelumKelTidakAda));
+      addRingRow(12, "TOTAL PENGAJUAN", totalPengajuan, "100.0%", false, true);
+
+      wsRing.getCell("B14").value = "2. RINGKASAN UTAMA (SUDAH VS BELUM)";
+      wsRing.getCell("B14").font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF1E3A8A" } };
+      addRingRow(15, "Status", "Jumlah", "%", true);
+      addRingRow(16, "Sudah Ada", totalSudah, pctStr(totalSudah));
+      addRingRow(17, "Belum Ada", totalBelum, pctStr(totalBelum));
+      addRingRow(18, "Perlu Cek Manual (Bagian dari Sudah)", totalManual, pctStr(totalManual), false, true);
+
+      wsRing.getCell("B20").value = "3. TOP 12 CABANG (PENGAJUAN BELUM TERBANYAK)";
+      wsRing.getCell("B20").font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF1E3A8A" } };
+      addRingRow(21, "Cabang / ID Cabang", "Sudah", "Belum", true);
+      top12Cabang.forEach((cb, i) => {
+        addRingRow(22 + i, cb.cabang, cb.sudah, cb.belum);
+      });
+
+      // Sisipkan 3 Gambar Chart ke Ringkasan_Validasi
+      const idDoughnut = workbook.addImage({ base64: imgDoughnutBase64, extension: "png" });
+      const idHoriz = workbook.addImage({ base64: imgHorizBarBase64, extension: "png" });
+      const idTop12 = workbook.addImage({ base64: imgTop12Base64, extension: "png" });
+
+      wsRing.addImage(idDoughnut, { tl: { col: 5, row: 4 }, ext: { width: 340, height: 222 } });
+      wsRing.addImage(idHoriz, { tl: { col: 8, row: 4 }, ext: { width: 455, height: 222 } });
+      wsRing.addImage(idTop12, { tl: { col: 5, row: 17 }, ext: { width: 800, height: 248 } });
+
+      // SHEET 2: Hasil_Cek_Master_Wilsur
+      const wsHasil = workbook.addWorksheet("Hasil_Cek_Master_Wilsur");
+      const hasilHeaders = [
+        "Nomor Order", "ID Cabang", "Nama Calon Anggota", "Zipcode Awal", "Zipcode Seharusnya",
+        "Subzip Awal", "No. Dusun / RW Pengajuan", "ZIP", "SUBZIP", "KECAMATAN",
+        "KELURAHAN", "zip+sub", "Zip Sama?", "Validasi", "Status Review",
+        "Subzip Cocok", "Kelurahan Cocok (Existing)", "Deskripsi Subzip Cocok", "Status Existing",
+        "Metode Pencocokan / Catatan", "Cek Rumus ZIP+KEL+RW (Live)"
+      ];
+      wsHasil.addRow(hasilHeaders);
+      hasilHeaders.forEach((_, idx) => {
+        const c = wsHasil.getRow(1).getCell(idx + 1);
+        c.fill = headerFill;
+        c.font = headerFont;
+        c.alignment = { horizontal: "center", vertical: "middle" };
+      });
+      hasilRows.forEach(r => wsHasil.addRow(r));
+      wsHasil.columns = [
+        { width: 18 }, { width: 16 }, { width: 24 }, { width: 14 }, { width: 16 },
+        { width: 12 }, { width: 28 }, { width: 10 }, { width: 10 }, { width: 18 },
+        { width: 20 }, { width: 14 }, { width: 11 }, { width: 10 }, { width: 36 },
+        { width: 13 }, { width: 24 }, { width: 48 }, { width: 14 }, { width: 52 }, { width: 22 }
+      ];
+      wsHasil.views = [{ state: "frozen", ySplit: 1 }];
+
+      // SHEET 3: Daftar_Cek_Manual
+      const wsManual = workbook.addWorksheet("Daftar_Cek_Manual");
+      wsManual.addRow(["DAFTAR PENGAJUAN PERLU CEK MANUAL (VARIAN EJAAN / PARSIAL / BEDA KELURAHAN)"]);
+      wsManual.getCell("A1").font = { name: "Calibri", size: 13, bold: true, color: { argb: "FF0F172A" } };
+      wsManual.addRow([`Total ${totalManual} baris berstatus 'Sudah' namun dicocokkan melalui kemiripan ejaan, nama parsial, atau kelurahan berbeda dalam ZIP yang sama.`]);
+      const manualHeaders = [
+        "Baris Asli", "Nomor Order", "ID Cabang", "Zipcode Seharusnya", "Kelurahan (Hasil Cek)",
+        "No. Dusun / RW Pengajuan", "Kategori Review", "Subzip Cocok", "Kelurahan Cocok (Existing)",
+        "Deskripsi Subzip Cocok", "Catatan Audit"
+      ];
+      wsManual.addRow(manualHeaders);
+      manualHeaders.forEach((_, idx) => {
+        const c = wsManual.getRow(3).getCell(idx + 1);
+        c.fill = headerFill;
+        c.font = headerFont;
+      });
+      if (manualRows.length > 0) {
+        manualRows.forEach(r => wsManual.addRow(r));
+      } else {
+        wsManual.addRow(["Tidak ada data yang memerlukan cek manual pada periode ini."]);
+      }
+      wsManual.columns = [
+        { width: 11 }, { width: 18 }, { width: 12 }, { width: 16 }, { width: 22 },
+        { width: 28 }, { width: 36 }, { width: 13 }, { width: 24 }, { width: 48 }, { width: 50 }
+      ];
+
+      // SHEET 4: wilsur existing
+      const wsEx = workbook.addWorksheet("wilsur existing");
+      const exHeaders = ["ZIP", "SUBZIP", "DESKRIPSI SUBZIP", "KODE CABANG", "NAMA CABANG", "KECAMATAN", "KELURAHAN"];
+      wsEx.addRow(exHeaders);
+      exHeaders.forEach((_, idx) => {
+        const c = wsEx.getRow(1).getCell(idx + 1);
+        c.fill = headerFill;
+        c.font = headerFont;
+      });
+      masterRows.forEach(m => wsEx.addRow([m[0] || "", m[1] || "", m[2] || "", m[3] || "", m[4] || "", m[5] || "", m[6] || ""]));
+      wsEx.columns = [
+        { width: 10 }, { width: 10 }, { width: 48 }, { width: 14 }, { width: 22 }, { width: 20 }, { width: 22 }
+      ];
+
+      // Download file .xlsx
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `MASTER_CEK_Validated_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
     }
   </script>
   <script>

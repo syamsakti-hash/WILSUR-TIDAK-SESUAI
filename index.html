@@ -1415,6 +1415,12 @@
         .trim();
     }
 
+    function normKelurahanAlias(s) {
+      // Hapus teks alias dalam kurung "(...)" sebelum normalisasi
+      const withoutParen = String(s || "").replace(/\([^)]*\)/g, " ");
+      return normTextVal(withoutParen);
+    }
+
     function padNumVal(n, len = 2) {
       const s = String(n || "").replace(/\D/g, "");
       return s ? s.padStart(len, "0") : "";
@@ -1477,18 +1483,21 @@
         };
       }
 
-      // Kelompokkan per kelurahan di ZIP ini
+      // Kelompokkan per kelurahan di ZIP ini (bersihkan alias kurung)
+      const kelTargetClean = normKelurahanAlias(kelTargetRaw);
       const exactKelRows = [];
       const fuzzyKelRows = [];
       const otherKelRows = [];
       const uniqueKels = new Set();
 
       for (const m of candidatesInZip) {
-        const mKel = normTextVal(m[6] || "");
-        if (mKel) uniqueKels.add(mKel);
-        if (kelTarget && mKel === kelTarget) {
+        const mKelRaw = String(m[6] || "");
+        const mKel = normTextVal(mKelRaw);
+        const mKelClean = normKelurahanAlias(mKelRaw);
+        if (mKelClean) uniqueKels.add(mKelClean);
+        if (kelTargetClean && (mKelClean === kelTargetClean || mKel === kelTarget)) {
           exactKelRows.push(m);
-        } else if (kelTarget && similarityScore(mKel, kelTarget) >= 0.80) {
+        } else if (kelTargetClean && similarityScore(mKelClean, kelTargetClean) >= 0.80) {
           fuzzyKelRows.push(m);
         } else {
           otherKelRows.push(m);
@@ -1563,11 +1572,10 @@
         }
       }
 
-      // 3. Cek Beda Kelurahan dalam ZIP yang sama (termasuk untuk data lama yg kelurahan-nya kosong)
-      if (otherKelRows.length > 0) {
+      // 3. Cek lintas kelurahan HANYA jika kelurahan pengajuan kosong (untuk data lama tanpa info kelurahan)
+      if (!kelTargetClean && otherKelRows.length > 0) {
         const hit = checkListMatch(otherKelRows);
         if (hit) {
-          const labelKel = kelTargetRaw || "(KOSONG)";
           return {
             validasi: "Sudah",
             status_review: "Sudah - Perlu Cek Manual (Beda Kelurahan)",
@@ -1575,7 +1583,7 @@
             kelurahan_cocok: String(hit.row[6] || ""),
             deskripsi_cocok: String(hit.row[2] || ""),
             status_existing: "AC",
-            catatan: `Ditemukan di ZIP ${zipTarget} namun beda kelurahan (${labelKel} -> ${hit.row[6]}) via ${hit.method}`
+            catatan: `Kelurahan pengajuan kosong; ditemukan di ZIP ${zipTarget} (${hit.row[6]}) via ${hit.method}`
           };
         }
       }

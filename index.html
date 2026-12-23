@@ -1465,8 +1465,11 @@
 
     function validateRowAgainstMaster(r, masterByZip) {
       const zipTarget = String(r.zipcode_seharusnya || r.zipcode || "").replace(/^'/, "").replace(/\D/g, "").trim();
+      const kecTargetRaw = String(r.kecamatan_seharusnya || r.kecamatan || "").trim().toUpperCase();
+      const kecTargetClean = normKelurahanAlias(kecTargetRaw);
       const kelTargetRaw = String(r.kelurahan_seharusnya || r.kelurahan || "").trim().toUpperCase();
       const kelTarget = normTextVal(kelTargetRaw);
+      const kelTargetClean = normKelurahanAlias(kelTargetRaw);
       const pengajuanRaw = String(r.subzip_seharusnya || "").replace(/^'/, "").trim();
       const pTok = extractTokensVal(pengajuanRaw);
 
@@ -1483,14 +1486,25 @@
         };
       }
 
-      // Kelompokkan per kelurahan di ZIP ini (bersihkan alias kurung)
-      const kelTargetClean = normKelurahanAlias(kelTargetRaw);
+      // Lapis 1a: Filter ketat berdasarkan Kecamatan (jika kecamatan pengajuan diisi)
+      let pool = candidatesInZip;
+      if (kecTargetClean) {
+        const inKec = candidatesInZip.filter(m => {
+          const mKecClean = normKelurahanAlias(m[5] || "");
+          return mKecClean === kecTargetClean || (mKecClean && similarityScore(mKecClean, kecTargetClean) >= 0.85);
+        });
+        if (inKec.length > 0) {
+          pool = inKec;
+        }
+      }
+
+      // Lapis 1b: Kelompokkan per kelurahan (bersihkan alias kurung)
       const exactKelRows = [];
       const fuzzyKelRows = [];
       const otherKelRows = [];
       const uniqueKels = new Set();
 
-      for (const m of candidatesInZip) {
+      for (const m of pool) {
         const mKelRaw = String(m[6] || "");
         const mKel = normTextVal(mKelRaw);
         const mKelClean = normKelurahanAlias(mKelRaw);
@@ -1504,7 +1518,15 @@
         }
       }
 
+      // Lapis 2: Cek kecocokan via Deskripsi (RW/Dusun/RT/Nama) ATAU Kode Subzip (Prefix XX + YY)
       const checkListMatch = (rows) => {
+        // Kumpulkan semua prefix 2-digit subzip (mis. "03" dari "0301", "0302") di kelurahan ini
+        const prefixesInKel = new Set(
+          rows.map(m => String(m[1] || "").padStart(4, "0").slice(0, 2)).filter(p => p.length === 2)
+        );
+        const targetNums = [...new Set([...pTok.rw, ...pTok.dusun])];
+
+        // 2a. Cek eksak di deskripsi (RW, DUSUN_NUM, RT, NAMA_EXACT)
         for (const m of rows) {
           const desc = String(m[2] || "").trim();
           const mTok = extractTokensVal(desc);
@@ -1521,7 +1543,21 @@
             return { row: m, method: "NAMA_EXACT" };
           }
         }
-        // Fuzzy nama dusun
+
+        // 2b. Cek berdasarkan kode subzip prefix kelurahan (mis. start 0301 -> cek apakah 0306 sudah ada untuk RW 06)
+        if (targetNums.length > 0 && prefixesInKel.size > 0) {
+          for (const pref of prefixesInKel) {
+            for (const numYY of targetNums) {
+              const expectedSubzip = `${pref}${numYY}`;
+              const hitByCode = rows.find(m => String(m[1] || "").padStart(4, "0") === expectedSubzip);
+              if (hitByCode) {
+                return { row: hitByCode, method: `SUBZIP_KODE(${expectedSubzip})` };
+              }
+            }
+          }
+        }
+
+        // 2c. Cek fuzzy nama dusun
         if (pTok.namaDusun && pTok.namaDusun.length >= 4) {
           let best = null;
           let bestScore = 0;
@@ -1539,7 +1575,7 @@
         return null;
       };
 
-      // 1. Cek Exact Kelurahan
+      // 1. Cek Exact Kelurahan (dalam ZIP + Kecamatan yang sama)
       if (exactKelRows.length > 0) {
         const hit = checkListMatch(exactKelRows);
         if (hit) {
@@ -1556,7 +1592,7 @@
         }
       }
 
-      // 2. Cek Fuzzy Kelurahan
+      // 2. Cek Fuzzy Kelurahan (misal SUNGAI BENGKAL vs SUNGAI BENGAKAL -> tetap Cek Manual)
       if (fuzzyKelRows.length > 0) {
         const hit = checkListMatch(fuzzyKelRows);
         if (hit) {
@@ -1572,7 +1608,7 @@
         }
       }
 
-      // 3. Cek lintas kelurahan HANYA jika kelurahan pengajuan kosong (untuk data lama tanpa info kelurahan)
+      // 3. Cek lintas kelurahan HANYA jika kelurahan pengajuan benar-benar KOSONG
       if (!kelTargetClean && otherKelRows.length > 0) {
         const hit = checkListMatch(otherKelRows);
         if (hit) {
@@ -1611,13 +1647,13 @@
           deskripsi_cocok: "",
           status_existing: "",
           catatan: kelTargetRaw
-            ? `Kelurahan '${kelTargetRaw}' tidak ditemukan di ZIP ${zipTarget} (tersedia ${uniqueKels.size} kelurahan, mis: ${avail})`
+            ? `Kelurahan '${kelTargetRaw}' tidak ditemukan di ZIP ${zipTarget}${kecTargetRaw ? " / Kec. " + kecTargetRaw : ""} (tersedia ${uniqueKels.size} kelurahan, mis: ${avail})`
             : `Belum ditemukan di ZIP ${zipTarget} (tersedia ${uniqueKels.size} kelurahan, mis: ${avail})`
         };
       }
     }
 
-    // Helper render chart offscreen -> Base64 PNG untuk disematkan ke Excel (ExcelJS)
+        // Helper render chart offscreen -> Base64 PNG untuk disematkan ke Excel (ExcelJS)
     async function renderOffscreenChartPng(width, height, chartConfig) {
       const canvas = document.createElement("canvas");
       canvas.width = width;
